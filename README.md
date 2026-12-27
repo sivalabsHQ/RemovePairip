@@ -61,6 +61,10 @@ relab patch work/merged.apk -t work/pairip.json -o work/out
 
 # or the whole pipeline in one command
 relab all app.apks -o work/out
+
+# native libs: who needs libpairipcore.so, and donor replacement
+relab libs work/out/merged_pairip.apk
+relab libs work/out/merged_pairip.apk --donor rebuilt.apk -o work/out/fixed.apk
 ```
 
 Typical output lands in `work/`:
@@ -78,6 +82,8 @@ Typical output lands in `work/`:
 | `relab dump <apk>` | Runs RePairip on the APK; writes `pairip.json` next to it. |
 | `relab patch <apk> [-t pairip.json] [-o outdir]` | Runs Pairip.jar on the APK. Default outdir `work/out`. |
 | `relab all <apks\|dir> [-t pairip.json] [-o outdir]` | `merge` (skipped for a `.apk` input) → `dump` → `patch`. |
+| `relab libs <apk>` | Lists native `.so` libs (from `lib/<abi>/`), their `DT_NEEDED` deps, and which ones link `libpairipcore.so`. |
+| `relab libs <apk> --donor <built.apk> [-o out.apk]` | Replaces the apk's libs with the donor's same-name libs (and adds donor-only libs), keeping them stored + 4096-aligned. Default out `<apk>_libs.apk`. |
 | `relab help` | Usage text. |
 
 Raw tool options:
@@ -93,6 +99,37 @@ RePairip     java -jar RePairip-v2.9.20.jar <input.apk>
 
 APKEditor    java -jar APKEditor-1.4.9.jar m -i <input> -o <output.apk> [-f]
 ```
+
+## Native libs
+
+PairIP ships `lib/<abi>/libpairipcore.so` and some SDK libraries are linked
+against it. If a patch (or a manual delete) removes `libpairipcore.so`, those
+libs fail to load:
+
+```text
+java.lang.UnsatisfiedLinkError: dlopen failed: library "libpairipcore.so" not found:
+needed by /data/data/<pkg>/app_lib/libripe-android.so
+```
+
+`relab libs` reads each `.so`'s ELF `DT_NEEDED` table (pure Python, no readelf)
+and reports who needs `libpairipcore.so`. The fix is the same one the
+LingoDeer video used: build an app with the same SDK versions (for example
+`app.rive:rive-android:9.6.5`, `com.microsoft.cognitiveservices.speech:client-sdk:1.44.0`)
+so you get clean `.so` files without the PairIP dependency, then swap them in:
+
+```bash
+relab libs work/out/merged_pairip.apk                     # who links libpairipcore.so
+relab libs work/out/merged_pairip.apk --donor rebuilt.apk -o work/out/fixed.apk
+```
+
+What `--donor` does:
+
+- matches by exact `lib/<abi>/<name>.so` path, else by basename inside the same abi dir
+- adds donor-only libs (e.g. `libmmkv.so`) for abi dirs the apk already has
+- writes libs stored + aligned to 4096 (`extractNativeLibs=false` safe)
+- copies entries even when a dex CRC in the header is stale (Pairip.jar does that)
+- prints what was replaced/added and who still links `libpairipcore.so`
+- the output apk is unsigned — sign it (MT Manager or apksigner) before installing
 
 ## GitHub Actions
 

@@ -158,22 +158,50 @@ RemovePairip/
 ├── .github/
 │   └── workflows/
 │       └── sivalabs-pairip-build.yml
+├── app/                          Android app (com.sivalabs.rmpairip)
+│   ├── build.gradle.kts
+│   └── src/main/
+│       ├── AndroidManifest.xml
+│       ├── java/com/sivalabs/rmpairip/MainActivity.java
+│       └── res/values/strings.xml
 ├── bin/
 │   ├── apkeditor
 │   ├── pairip
 │   ├── relab
 │   └── repairip
 ├── input/
-│   └── .gitkeep
+│   ├── .gitkeep
+│   └── pairip_dump.json
 ├── tools/
 │   ├── APKEditor-1.4.9.jar
 │   ├── Pairip.jar
 │   └── RePairip-v2.9.20.jar
 ├── .gitignore
+├── build.gradle.kts
 ├── env.sh
+├── gradle.properties
 ├── README.md
+├── settings.gradle.kts
 └── setup-lab.sh
 ```
+
+## Android app (com.sivalabs.rmpairip)
+
+`app/` is the SivaLabs RM PairIP Android app skeleton (package `com.sivalabs.rmpairip`,
+versionName `0.1.0`). Build it with Android Studio or:
+
+```bash
+./gradlew assembleDebug
+```
+
+The skeleton screen only shows the app name. Features to be added gradually:
+
+- pick an APK and detect PairIP (`com/pairip` classes, `libpairipcore.so`, PairIP assets)
+- list native libs with their `DT_NEEDED` deps (same logic as `relab libs`)
+- replace libs from a donor APK and save a new APK
+
+The relab lab (`bin/`, `tools/`, `env.sh`, `setup-lab.sh`, workflow) stays alongside it.
+Old state before this restructure is tagged `backup-relab-v1` (and branch `backup-relab-v1`).
 
 ## Notes
 

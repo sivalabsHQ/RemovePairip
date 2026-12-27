@@ -1,0 +1,243 @@
+#!/usr/bin/env bash
+# relab - SivaLabs Reverse Engineering Lab CLI
+#
+# PairIP pipeline:  merge -> dump -> patch
+#
+#   relab doctor
+#   relab merge <apks|dir> [-o out.apk]
+#   relab dump <apk>
+#   relab patch <apk> [-t pairip.json] [-o outdir]
+#   relab all <apks|dir> [-t pairip.json] [-o outdir]
+#   relab help
+#
+# Use only on apps you own or are authorised to modify.
+
+set -euo pipefail
+
+LAB_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+LAB_NAME="SivaLabs Reverse Engineering Lab"
+
+TOOLS="$LAB_DIR/tools"
+PAIRIP_JAR="$TOOLS/Pairip.jar"
+REPAIRIP_JAR="$TOOLS/RePairip-v2.9.20.jar"
+APKEDITOR_JAR="$TOOLS/APKEditor-1.4.9.jar"
+WORK="${WORK:-$LAB_DIR/work}"
+
+die() { printf 'relab: %s\n' "$*" >&2; exit 1; }
+
+java_bin() {
+    if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then
+        printf '%s\n' "$JAVA_HOME/bin/java"
+    elif [ -x "$LAB_DIR/jdk/bin/java" ]; then
+        printf '%s\n' "$LAB_DIR/jdk/bin/java"
+    else
+        printf 'java\n'
+    fi
+}
+
+usage() {
+    cat <<EOF
+$LAB_NAME - relab
+
+Usage:
+  relab doctor                            Check the lab (Java 17, jars, work dir)
+  relab merge <apks|dir> [-o out.apk]     Merge split APKs (.apks/.apkm/.xapk or folder)
+  relab dump <apk>                        Dump pairip.json from an APK (RePairip)
+  relab patch <apk> [-t pairip.json] [-o outdir]
+                                          Patch an APK with Pairip.jar
+  relab all <apks|dir> [-t pairip.json] [-o outdir]
+                                          merge -> dump -> patch in one go
+  relab help                              Show this help
+
+Defaults:
+  merge output   $WORK/merged.apk
+  patch outdir   $WORK/out
+  pairip.json    written next to the APK that was dumped
+
+Examples:
+  relab merge input/app.apks -o work/merged.apk
+  relab dump work/merged.apk
+  relab patch work/merged.apk -t work/pairip.json -o work/out
+  relab all input/app.apks -o work/out
+EOF
+}
+
+# ---------------------------------------------------------------------------
+# doctor
+# ---------------------------------------------------------------------------
+cmd_doctor() {
+    local failures=0
+    printf '%s\n' "$LAB_NAME"
+    printf 'lab dir: %s\n\n' "$LAB_DIR"
+
+    local java; java="$(java_bin)"
+    local java_line=""
+    if command -v "$java" >/dev/null 2>&1 || [ -x "$java" ]; then
+        java_line="$("$java" -version 2>&1 | grep -m1 'version "' || true)"
+    fi
+    local java_major
+    java_major="$(printf '%s' "$java_line" | sed -E 's/.*version "([0-9]+).*/\1/' | head -n1)"
+    if [ -n "$java_major" ] && [ "$java_major" -ge 17 ] 2>/dev/null; then
+        printf '[ok]   java      %s (%s)\n' "$java_major" "$java"
+    else
+        printf '[FAIL] java 17+  not found (got: %s)\n' "${java_line:-none}"
+        failures=$((failures + 1))
+    fi
+
+    local jar
+    for jar in "$PAIRIP_JAR" "$REPAIRIP_JAR" "$APKEDITOR_JAR"; do
+        if [ -f "$jar" ]; then
+            printf '[ok]   jar       %s\n' "$(basename "$jar")"
+        else
+            printf '[FAIL] jar       missing: %s\n' "$jar"
+            failures=$((failures + 1))
+        fi
+    done
+
+    if [ -x "$LAB_DIR/venv/bin/python" ]; then
+        printf '[ok]   venv      %s\n' "$("$LAB_DIR/venv/bin/python" --version 2>&1)"
+    else
+        printf '[warn] venv      not found (run: bash setup-lab.sh)\n'
+    fi
+
+    if mkdir -p "$WORK" 2>/dev/null && [ -w "$WORK" ]; then
+        printf '[ok]   work dir  %s\n' "$WORK"
+    else
+        printf '[FAIL] work dir  not writable: %s\n' "$WORK"
+        failures=$((failures + 1))
+    fi
+
+    echo
+    if [ "$failures" -eq 0 ]; then
+        echo "doctor: all checks passed"
+    else
+        echo "doctor: $failures check(s) failed"
+        return 1
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# merge
+# ---------------------------------------------------------------------------
+cmd_merge() {
+    local input="" out="$WORK/merged.apk"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -o|--output) [ $# -ge 2 ] || die "merge: -o needs a path"; out="$2"; shift 2 ;;
+            -h|--help) usage; return 0 ;;
+            -*) die "merge: unknown option $1" ;;
+            *) [ -z "$input" ] || die "merge: only one input allowed"; input="$1"; shift ;;
+        esac
+    done
+    [ -n "$input" ] || die "merge: missing <apks> (try: relab merge app.apks -o work/merged.apk)"
+    [ -e "$input" ] || die "merge: input not found: $input"
+
+    mkdir -p "$(dirname "$out")"
+    echo "relab: merging $input -> $out"
+    "$(java_bin)" -jar "$APKEDITOR_JAR" m -i "$input" -o "$out" -f
+    [ -f "$out" ] || die "merge: APKEditor did not produce $out"
+    echo "relab: merged apk -> $out"
+}
+
+# ---------------------------------------------------------------------------
+# dump
+# ---------------------------------------------------------------------------
+cmd_dump() {
+    [ $# -eq 1 ] || die "dump: usage: relab dump <apk>"
+    local apk="$1"
+    [ -f "$apk" ] || die "dump: apk not found: $apk"
+    local dir; dir="$(cd "$(dirname "$apk")" && pwd)"
+    local abs="$dir/$(basename "$apk")"
+
+    echo "relab: dumping pairip.json from $abs"
+    "$(java_bin)" -jar "$REPAIRIP_JAR" "$abs" || die "dump: RePairip failed (does the APK have PairIP container classes?)"
+    [ -f "$dir/pairip.json" ] || die "dump: pairip.json was not written to $dir"
+    echo "relab: pairip.json -> $dir/pairip.json"
+}
+
+# ---------------------------------------------------------------------------
+# patch
+# ---------------------------------------------------------------------------
+cmd_patch() {
+    local apk="" translate="" outdir="$WORK/out"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -t|--translate) [ $# -ge 2 ] || die "patch: -t needs a path"; translate="$2"; shift 2 ;;
+            -o|--output) [ $# -ge 2 ] || die "patch: -o needs a path"; outdir="$2"; shift 2 ;;
+            -h|--help) usage; return 0 ;;
+            -*) die "patch: unknown option $1" ;;
+            *) [ -z "$apk" ] || die "patch: only one apk allowed"; apk="$1"; shift ;;
+        esac
+    done
+    [ -n "$apk" ] || die "patch: missing <apk> (try: relab patch work/merged.apk -o work/out)"
+    [ -f "$apk" ] || die "patch: apk not found: $apk"
+
+    local args=(-jar "$PAIRIP_JAR" -i "$apk" -o "$outdir")
+    if [ -n "$translate" ]; then
+        [ -f "$translate" ] || die "patch: translate file not found: $translate"
+        args+=(-t "$translate")
+    fi
+
+    mkdir -p "$outdir"
+    echo "relab: patching $apk -> $outdir"
+    "$(java_bin)" "${args[@]}" || die "patch: Pairip.jar failed"
+
+    local patched
+    patched="$(find "$outdir" -maxdepth 1 -name '*_patched.apk' -print -quit 2>/dev/null || true)"
+    [ -n "$patched" ] || die "patch: no *_patched.apk in $outdir — is this a PairIP-protected APK?"
+    echo "relab: patched apk -> $patched"
+}
+
+# ---------------------------------------------------------------------------
+# all
+# ---------------------------------------------------------------------------
+cmd_all() {
+    local input="" translate="" outdir="$WORK/out"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -t|--translate) [ $# -ge 2 ] || die "all: -t needs a path"; translate="$2"; shift 2 ;;
+            -o|--output) [ $# -ge 2 ] || die "all: -o needs a path"; outdir="$2"; shift 2 ;;
+            -h|--help) usage; return 0 ;;
+            -*) die "all: unknown option $1" ;;
+            *) [ -z "$input" ] || die "all: only one input allowed"; input="$1"; shift ;;
+        esac
+    done
+    [ -n "$input" ] || die "all: missing <apks> (try: relab all input/app.apks -o work/out)"
+    [ -e "$input" ] || die "all: input not found: $input"
+
+    mkdir -p "$WORK"
+    local apk="$input"
+    case "$input" in
+        *.apk) ;;                                   # already a single APK
+        *) apk="$WORK/merged.apk"
+           cmd_merge "$input" -o "$apk" ;;
+    esac
+
+    cmd_dump "$apk"
+
+    local json; json="$(cd "$(dirname "$apk")" && pwd)/pairip.json"
+    if [ -z "$translate" ]; then
+        translate="$json"
+    fi
+    [ -f "$translate" ] || die "all: translate file not found: $translate"
+
+    cmd_patch "$apk" -t "$translate" -o "$outdir"
+    echo "relab: all done -> $outdir"
+}
+
+# ---------------------------------------------------------------------------
+main() {
+    local cmd="${1:-help}"
+    [ $# -gt 0 ] && shift
+    case "$cmd" in
+        doctor)        cmd_doctor "$@" ;;
+        merge)         cmd_merge "$@" ;;
+        dump)          cmd_dump "$@" ;;
+        patch)         cmd_patch "$@" ;;
+        all)           cmd_all "$@" ;;
+        help|-h|--help) usage ;;
+        *) echo "relab: unknown command: $cmd" >&2; usage >&2; exit 2 ;;
+    esac
+}
+
+main "$@"

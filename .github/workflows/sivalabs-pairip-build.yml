@@ -1,0 +1,62 @@
+name: SivaLabs PairIP Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      apks_path:
+        description: "APKs bundle in the repo (.apks/.apkm/.xapk file or split folder), e.g. input/app.apks"
+        required: true
+        type: string
+      translate:
+        description: "Optional pairip.json to pass to Pairip.jar -t (leave empty to skip)"
+        required: false
+        default: ""
+        type: string
+
+jobs:
+  pairip:
+    name: merge -> patch
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Load lab environment
+        run: |
+          source env.sh
+          echo "$LAB_DIR/bin" >> "$GITHUB_PATH"
+
+      - name: relab doctor
+        run: |
+          source env.sh
+          relab doctor
+
+      - name: relab merge
+        run: |
+          source env.sh
+          relab merge "${{ inputs.apks_path }}" -o work/merged.apk
+
+      - name: relab patch
+        env:
+          TRANSLATE: ${{ inputs.translate }}
+        run: |
+          source env.sh
+          if [ -n "$TRANSLATE" ]; then
+            relab patch work/merged.apk -t "$TRANSLATE" -o work/out
+          else
+            relab patch work/merged.apk -o work/out
+          fi
+
+      - name: Upload patched APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: patched-apk
+          path: work/out/**
+          retention-days: 3

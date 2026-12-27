@@ -1,2 +1,159 @@
-# PairipRemoveForFlutter
-This is use to remove a Google pairip detection in flutter apps 
+# RemovePairip
+
+**SivaLabs Reverse Engineering Lab** — a small Linux lab and CLI for the PairIP
+pipeline: merge a split APK bundle, dump its `pairip.json`, then patch the APK
+with `Pairip.jar`.
+
+Built around three Java tools (Pairip, RePairip, APKEditor), wrapped in one
+bash CLI (`relab`) and a GitHub Actions workflow.
+
+> Use only on apps you own or are authorised to modify.
+
+## Tools
+
+| Tool | Jar | Version | Role |
+| --- | --- | --- | --- |
+| Pairip | `tools/Pairip.jar` | 1.3.10 | Patches the APK (`-i`, `-o`, `-t`) and bypasses the PairIP checks |
+| RePairip | `tools/RePairip-v2.9.20.jar` | 2.9.20 | Dumps `pairip.json` from an APK and builds a patched copy |
+| APKEditor | `tools/APKEditor-1.4.9.jar` | 1.4.9 | Merges split APKs (`.apks`, `.apkm`, `.xapk`, or a folder) |
+
+## Wrappers
+
+| Wrapper | Runs |
+| --- | --- |
+| `bin/pairip` | `java -jar tools/Pairip.jar "$@"` |
+| `bin/repairip` | `java -jar tools/RePairip-v2.9.20.jar "$@"` |
+| `bin/apkeditor` | `java -jar tools/APKEditor-1.4.9.jar "$@"` |
+| `bin/relab` | Lab CLI: `doctor`, `merge`, `dump`, `patch`, `all`, `help` |
+
+Each wrapper finds the lab root from its own path and uses `$JAVA_HOME/bin/java`,
+then the bundled `jdk/bin/java`, then `java` from `PATH`.
+
+## Requirements
+
+- Linux x86_64
+- `bash`, `curl`, `tar`, `python3` (3.12 for the venv)
+- Network access to download Temurin JDK 17 (and RePairip/APKEditor if missing)
+- `tools/Pairip.jar` in place (it ships with the repo and is not downloaded)
+
+## Setup
+
+```bash
+bash setup-lab.sh     # rebuilds venv, downloads JDK 17 + tools, creates bin/ wrappers
+source env.sh         # exports LAB, LAB_DIR, JAVA_HOME, VIRTUAL_ENV, adds bin/ to PATH
+relab doctor
+```
+
+`setup-lab.sh` is safe to re-run: a step is skipped when its output already exists.
+`env.sh` sets `LAB="SivaLabs Reverse Engineering Lab"`, exports `LAB_DIR`,
+`JAVA_HOME` (bundled `jdk/`) and `VIRTUAL_ENV` (`venv/`), activates the venv and
+puts `bin/` and `jdk/bin/` on `PATH`.
+
+## Usage
+
+```bash
+source env.sh
+
+relab doctor
+relab merge app.apks -o work/merged.apk
+relab dump work/merged.apk
+relab patch work/merged.apk -t work/pairip.json -o work/out
+
+# or the whole pipeline in one command
+relab all app.apks -o work/out
+```
+
+Typical output lands in `work/`:
+
+- `work/merged.apk` — merged single APK
+- `work/pairip.json` — dumped PairIP map
+- `work/out/*_patched.apk` — patched APK
+
+## CLI reference
+
+| Command | Description |
+| --- | --- |
+| `relab doctor` | Checks Java 17+, the three jars, the venv and a writable `work/` dir. Exits non-zero on a failed check. |
+| `relab merge <apks\|dir> [-o out.apk]` | Merges split APKs with APKEditor. Default output `work/merged.apk`. |
+| `relab dump <apk>` | Runs RePairip on the APK; writes `pairip.json` next to it. |
+| `relab patch <apk> [-t pairip.json] [-o outdir]` | Runs Pairip.jar on the APK. Default outdir `work/out`. |
+| `relab all <apks\|dir> [-t pairip.json] [-o outdir]` | `merge` (skipped for a `.apk` input) → `dump` → `patch`. |
+| `relab help` | Usage text. |
+
+Raw tool options:
+
+```text
+Pairip.jar   -i, --input=<path>   input apk
+             -o, --output=<path>  output dir
+             -t, --translate=<path> translate file (pairip.json)
+             --version
+
+RePairip     java -jar RePairip-v2.9.20.jar <input.apk>
+             (writes pairip.json beside the input, then <name>_patched.apk)
+
+APKEditor    java -jar APKEditor-1.4.9.jar m -i <input> -o <output.apk> [-f]
+```
+
+## GitHub Actions
+
+Workflow: `.github/workflows/sivalabs-pairip-build.yml` (manual, `workflow_dispatch`).
+
+| Input | Required | Description |
+| --- | --- | --- |
+| `apks_path` | yes | APKs bundle in the repo (`.apks`/`.apkm`/`.xapk` file or split folder), e.g. `input/app.apks` |
+| `translate` | no | Path to a `pairip.json` passed to `Pairip.jar -t`; leave empty to skip |
+
+The job runs on `ubuntu-latest`:
+
+1. `actions/checkout@v4`
+2. `actions/setup-java@v4` (temurin, Java 17)
+3. `source env.sh` — `relab doctor`
+4. `relab merge <apks_path> -o work/merged.apk`
+5. `relab patch work/merged.apk [-t <translate>] -o work/out`
+6. `actions/upload-artifact@v4` — artifact `patched-apk`, path `work/out/**`, `retention-days: 3`
+
+The jars live in `tools/`, so CI needs no download step.
+
+## Structure
+
+```text
+RemovePairip/
+├── .github/
+│   └── workflows/
+│       └── sivalabs-pairip-build.yml
+├── bin/
+│   ├── apkeditor
+│   ├── pairip
+│   ├── relab
+│   └── repairip
+├── input/
+│   └── .gitkeep
+├── tools/
+│   ├── APKEditor-1.4.9.jar
+│   ├── Pairip.jar
+│   └── RePairip-v2.9.20.jar
+├── .gitignore
+├── env.sh
+├── README.md
+└── setup-lab.sh
+```
+
+## Notes
+
+- An APK with no PairIP container classes fails cleanly: `Pairip.jar` prints
+  `[ERROR] There is no pairip in this app!` (exit code 0) and RePairip stops with
+  `No matching DEX containers found`. `relab patch` then exits 1 with
+  `no *_patched.apk`, because no patched APK was written.
+- `relab all` with a `.apks` bundle merges first; with a `.apk` it skips `merge`.
+- If `Pairip.jar` reports too many methods (65,536 limit), filter classes with
+  `remove.txt` inside the jar and re-run.
+- Use only on apps you own or are authorised to modify.
+- `jdk/`, `venv/` and `work/` are git-ignored.
+
+## Credits
+
+- **NullRE** — Pairip.jar (Pairip Patcher, v1.3.10) — <https://t.me/NullRE_Channel>
+- **Antik / ispointer** — RePairip v2.9.20 — <https://github.com/ispointer/RePairip>
+- **REAndroid** — APKEditor v1.4.9 — <https://github.com/REAndroid/APKEditor>
+- Pairip.jar bundles third-party licences (ARSCLib, APKEditor, Clikt, dexlib2,
+  RKPairip, Python-Stuff, pairip_utility); see `third-party/licenses/` inside the jar.

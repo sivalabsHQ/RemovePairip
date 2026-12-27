@@ -18,6 +18,11 @@ on:
         required: false
         default: ""
         type: string
+      dump:
+        description: "Dump pairip.json with RePairip first and pass it to Pairip.jar -t (true/false)"
+        required: false
+        default: "false"
+        type: string
 
 jobs:
   pairip:
@@ -88,11 +93,21 @@ jobs:
           echo "merging $path"
           relab merge "$path" -o work/merged.apk
 
+      - name: relab dump (pairip.json)
+        if: inputs.dump == 'true'
+        run: |
+          source env.sh
+          relab dump work/merged.apk
+
       - name: relab patch
         env:
           TRANSLATE: ${{ inputs.translate }}
+          DUMP: ${{ inputs.dump }}
         run: |
           source env.sh
+          if [ -z "$TRANSLATE" ] && [ "$DUMP" = "true" ]; then
+            TRANSLATE=work/pairip.json
+          fi
           if [ -n "$TRANSLATE" ]; then
             relab patch work/merged.apk -t "$TRANSLATE" -o work/out
           else

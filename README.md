@@ -67,7 +67,7 @@ Typical output lands in `work/`:
 
 - `work/merged.apk` — merged single APK
 - `work/pairip.json` — dumped PairIP map
-- `work/out/*_patched.apk` — patched APK
+- `work/out/*_pairip.apk` — patched APK (Pairip.jar writes `<name>_pairip.apk`)
 
 ## CLI reference
 
@@ -143,7 +143,7 @@ RemovePairip/
 - An APK with no PairIP container classes fails cleanly: `Pairip.jar` prints
   `[ERROR] There is no pairip in this app!` (exit code 0) and RePairip stops with
   `No matching DEX containers found`. `relab patch` then exits 1 with
-  `no *_patched.apk`, because no patched APK was written.
+  `no *_pairip.apk`, because no patched APK was written.
 - `relab all` with a `.apks` bundle merges first; with a `.apk` it skips `merge`.
 - If `Pairip.jar` reports too many methods (65,536 limit), filter classes with
   `remove.txt` inside the jar and re-run.

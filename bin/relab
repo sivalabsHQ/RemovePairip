@@ -183,8 +183,8 @@ cmd_patch() {
     "$(java_bin)" "${args[@]}" || die "patch: Pairip.jar failed"
 
     local patched
-    patched="$(find "$outdir" -maxdepth 1 -name '*_patched.apk' -print -quit 2>/dev/null || true)"
-    [ -n "$patched" ] || die "patch: no *_patched.apk in $outdir — is this a PairIP-protected APK?"
+    patched="$(find "$outdir" -maxdepth 1 \( -name '*_pairip.apk' -o -name '*_patched.apk' \) -print -quit 2>/dev/null || true)"
+    [ -n "$patched" ] || die "patch: no *_pairip.apk in $outdir — is this a PairIP-protected APK?"
     echo "relab: patched apk -> $patched"
 }
 

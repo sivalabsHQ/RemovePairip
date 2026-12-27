@@ -50,8 +50,29 @@ jobs:
           APK_URL: ${{ inputs.apk_url }}
         run: |
           mkdir -p input
-          curl -fL --retry 3 -o input/downloaded.apks "$APK_URL"
-          ls -la input
+          python3 - <<'PY'
+          import base64, os, re, subprocess, sys, urllib.request
+
+          url = os.environ["APK_URL"]
+          if "mediafire.com" in url:
+              print("MediaFire page link - resolving direct download link")
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+              html = urllib.request.urlopen(req, timeout=60).read().decode("utf-8", "ignore")
+              m = re.search(r'https://download\d+\.mediafire\.com[^"\'<> ]+', html)
+              direct = m.group(0) if m else None
+              if not direct:
+                  m = re.search(r'data-scrambled-url="([^"]+)"', html)
+                  if m:
+                      direct = base64.b64decode(m.group(1)).decode()
+              if not direct:
+                  sys.exit("MediaFire: no direct download link on the page (open it and copy the download link)")
+              url = direct
+          print("downloading", url)
+          subprocess.check_call(["curl", "-fL", "--retry", "3", "-A", "Mozilla/5.0",
+                                 "-o", "input/downloaded.apks", url])
+          PY
+          ls -la input/downloaded.apks
+          unzip -l input/downloaded.apks | head -n 10
 
       - name: relab merge
         env:

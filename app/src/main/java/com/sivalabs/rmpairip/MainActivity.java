@@ -441,9 +441,9 @@ public class MainActivity extends Activity {
         pickedPkg = pkg;
         pickedLabel = label;
         final String[] actions = {"Install on Phone", "Dump JSON (Container)", "Patch APK"};
+        // NOTE: no setMessage() here - a message replaces the item list in AlertDialog
         new android.app.AlertDialog.Builder(this)
-                .setTitle(label)
-                .setMessage(pkg != null ? pkg + "\n\nChoose an action" : "Choose an action")
+                .setTitle(pkg != null ? label + "  (" + pkg + ")" : label)
                 .setItems(actions, (d, which) -> {
                     if (which == 0) installOnPhone(uri);
                     else if (which == 1) fileDump(uri, pkg);

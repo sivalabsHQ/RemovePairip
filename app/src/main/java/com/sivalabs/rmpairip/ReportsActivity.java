@@ -36,6 +36,8 @@ public class ReportsActivity extends Activity {
     static final File DUMP_ROOT = new File(Environment.getExternalStorageDirectory(), "sivalabs/pairip");
     static final File LEGACY_ROOT = new File(Environment.getExternalStorageDirectory(), "Pairip");
     private static final int REQ_DONOR = 3001;
+    private static final int REQ_APKS = 3002;
+    private DumpItem pendingApksItem;
 
     static final class DumpItem {
         final String packageName;
@@ -226,9 +228,13 @@ public class ReportsActivity extends Activity {
             return;
         }
         Toast.makeText(this, "Patching " + item.appName + "...", Toast.LENGTH_SHORT).show();
+        runPatch(item, item.packageName, null, out, json);
+    }
+
+    private void runPatch(DumpItem item, String pkg, Uri uri, File out, File json) {
         executor.execute(() -> {
             try {
-                PairipPatcher.convertApksToApk(item.packageName, null, out, json, this,
+                PairipPatcher.convertApksToApk(pkg, uri, out, json, this,
                         new PairipPatcher.Callback() {
                             @Override
                             public void onProgress(int percent, String message) {
@@ -247,8 +253,13 @@ public class ReportsActivity extends Activity {
 
                             @Override
                             public void onError(Exception e) {
-                                mainHandler.post(() -> Toast.makeText(ReportsActivity.this,
-                                        "Patch failed: " + e, Toast.LENGTH_LONG).show());
+                                String msg = String.valueOf(e == null ? null : e.getMessage());
+                                if (msg.contains("Invalid split APK set") && uri == null) {
+                                    mainHandler.post(() -> pickApks(item));
+                                } else {
+                                    mainHandler.post(() -> Toast.makeText(ReportsActivity.this,
+                                            "Patch failed: " + e, Toast.LENGTH_LONG).show());
+                                }
                             }
                         });
             } catch (Throwable t) {
@@ -257,9 +268,35 @@ public class ReportsActivity extends Activity {
         });
     }
 
+    private void pickApks(DumpItem item) {
+        pendingApksItem = item;
+        new AlertDialog.Builder(this)
+                .setTitle("Pick the original .apks file")
+                .setMessage("Installed app has a single APK (no split APK set).\nSelect the original .apks / .apkm bundle to patch.")
+                .setPositiveButton("Pick file", (d, w) -> {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    startActivityForResult(i, REQ_APKS);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_APKS && resultCode == RESULT_OK && data != null && data.getData() != null
+                && pendingApksItem != null) {
+            final DumpItem item = pendingApksItem;
+            pendingApksItem = null;
+            File outDir = new File(DUMP_ROOT, item.packageName);
+            if (!outDir.exists()) outDir.mkdirs();
+            File out = new File(outDir, item.packageName + "_patched.apk");
+            Toast.makeText(this, "Patching from APKS...", Toast.LENGTH_SHORT).show();
+            runPatch(item, null, data.getData(), out, new File(item.jsonPath));
+            return;
+        }
         if (requestCode != REQ_DONOR || resultCode != RESULT_OK || data == null || data.getData() == null) return;
         if (pendingPatch == null) return;
         final DumpItem item = pendingPatch;

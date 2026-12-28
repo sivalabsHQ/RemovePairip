@@ -1080,6 +1080,20 @@ public class MainActivity extends Activity {
                     return;
                 }
                 mainHandler.post(() -> updateLoading(40, "Capturing PairIP dump..."));
+                if (!RmApp.is64Bit()) {
+                    // the dump hook is native (arm64 only) - no point running 5 empty rounds
+                    final int entries = dumpEntries(pkg);
+                    mainHandler.post(() -> {
+                        hideLoading();
+                        if (entries > 0) {
+                            Toast.makeText(this, "Dump ready · entries " + entries
+                                    + " - patch pannalaam", Toast.LENGTH_LONG).show();
+                        } else {
+                            show32BitDumpHelp(pkg);
+                        }
+                    });
+                    return;
+                }
                 autoDumpQueue(pkg);
             } catch (Throwable t) {
                 mainHandler.post(() -> {
@@ -1088,6 +1102,26 @@ public class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    /**
+     * 32-bit phones have no PairIP dump hook (it is native, arm64 only). The JSON of the same app
+     * version is identical on both ABIs, so a dump taken on a 64-bit phone can be used to patch
+     * the 32-bit APK.
+     */
+    private void show32BitDumpHelp(final String pkg) {
+        log("32-bit: no dump hook - JSON from a 64-bit dump is needed for " + pkg);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("32-bit phone")
+                .setMessage("The PairIP dump hook is in the 64-bit native lib only, so the dump"
+                        + " cannot run on a 32-bit phone.\n\nDump the same app on a 64-bit phone,"
+                        + " then copy its pairip_dump.json to:\n/storage/emulated/0/sivalabs/pairip/"
+                        + pkg + "/pairip_dump.json\n\nThe patch itself works on 32-bit"
+                        + " (Dumps → Patch APK).")
+                .setPositiveButton("Open Dumps", (d, w) ->
+                        startActivity(new Intent(MainActivity.this, ReportsActivity.class)))
+                .setNegativeButton("OK", null)
+                .show();
     }
 
     /** the dump JSON of a package - sivalabs/pairip first, then the dumper's legacy /Pairip. */

@@ -302,3 +302,28 @@ instead of moving).
   (`VmRunnerStub`) OOMed on a 12k-class APK with the 256 MB heap.
 - **Manifest cleanup** - `ManifestCleanup.clean` drops dangling `com.pairip.licensecheck.*`
   components after the patch (sjshb57 Pairip-Patches step).
+
+
+## Frida bypass for PairIP anti-tamper
+
+`assets/pairip_bypass.js` is bundled from "Bypassing Pairip VM Protection on Android"
+(Farman Ullah Marwat, Medium). It is exported to `/storage/emulated/0/sivalabs/frida/` by the
+Frida pill -> **Export files** together with `capture_pairip.py` and `junk_classes_<pkg>.txt`.
+
+What it does (attach AFTER the app is fully loaded - never spawn: PairIP's init runs in
+`CoreComponentFactory.<clinit>` before `attachBaseContext`):
+
+- blocks the termination paths: `tgkill` (SIGRTMIN+2), `kill`, `raise` -> no-op
+- finds PairIP's own `SVC #0` syscall wrapper in `libpairipcore.so` (scan for `0xD4000001`) and
+  redirects its `openat` of `/proc/self/maps` and `/proc/self/status` to sanitized copies
+  (frida/gum lines stripped, refreshed every 3 s)
+- exception handler that patches newly discovered crash points with NOP
+
+Termux (phone only, rooted):
+```
+pip install frida==16.7.19
+cd /storage/emulated/0/sivalabs/frida
+frida -H 127.0.0.1:27043 -F <pkg> -l pairip_bypass.js      # terminal 1
+python capture_pairip.py -H 127.0.0.1:27043 -p <pkg> -c junk_classes_<pkg>.txt -o pairip.json
+```
+Then copy `pairip.json` to `sivalabs/pairip/<pkg>/pairip_dump.json` and use Dumps -> Patch APK.

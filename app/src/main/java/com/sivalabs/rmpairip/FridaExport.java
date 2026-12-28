@@ -120,13 +120,20 @@ public final class FridaExport {
             File dir = outDir();
             File script = new File(dir, "capture_pairip.py");
             copyAsset(ctx, "capture_pairip.py", script);
+            File bypass = new File(dir, "pairip_bypass.js");
+            copyAsset(ctx, "pairip_bypass.js", bypass);
             File junk = new File(dir, "junk_classes_" + pkg + ".txt");
             int n = junkClasses(ctx, pkg, junk);
             AppLog.log(ctx, "frida export " + pkg + ": junk classes " + n);
-            return "Written:\n" + script.getAbsolutePath() + "\n" + junk.getAbsolutePath()
-                    + " (" + n + " classes)\n\nTermux:\npip install frida==16.7.19\ncd "
-                    + dir.getAbsolutePath() + "\npython capture_pairip.py -H 127.0.0.1:"
-                    + FridaSetup.PORT + " -p " + pkg + " -c " + junk.getName() + " -o pairip.json";
+            return "Written:\n" + script.getAbsolutePath() + "\n" + bypass.getAbsolutePath()
+                    + "\n" + junk.getAbsolutePath() + " (" + n + " classes)"
+                    + "\n\nTermux:\npip install frida==16.7.19\ncd " + dir.getAbsolutePath()
+                    + "\n# 1) app-ah open panni load aaga vidu, apparam bypass attach (spawn pannaadha):"
+                    + "\nfrida -H 127.0.0.1:" + FridaSetup.PORT + " -F " + pkg
+                    + " -l pairip_bypass.js"
+                    + "\n# 2) innoru terminal-la capture:"
+                    + "\npython capture_pairip.py -H 127.0.0.1:" + FridaSetup.PORT + " -p " + pkg
+                    + " -c " + junk.getName() + " -o pairip.json";
         } catch (Throwable t) {
             return "export failed: " + t;
         }

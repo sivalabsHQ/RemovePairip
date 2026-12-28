@@ -257,7 +257,11 @@ public class MainActivity extends Activity {
                 if (module != null) {
                     if (merged.exists()) merged.delete();
                     module.writeApk(merged);
-                    if (merged.exists() && merged.length() > 0) return merged;
+                    if (merged.exists() && merged.length() > 0) {
+                        File baseApk = new File(dir, "base.apk");
+                        File signed = copySignature(baseApk, merged);
+                        return signed != null ? signed : merged;
+                    }
                 }
             } catch (Throwable ignored) {
             }
@@ -268,6 +272,58 @@ public class MainActivity extends Activity {
             return cached;
         } catch (Throwable t) {
             return cached;
+        }
+    }
+
+    /**
+     * The merged APK is unsigned - PairIP's native lib checks the APK certificate and crashes
+     * when it is missing. Copy the original META-INF signature files from base.apk into it so
+     * getPackageInfo() reports the original certificate.
+     */
+    private File copySignature(File baseApk, File merged) {
+        if (baseApk == null || !baseApk.exists()) return null;
+        try {
+            java.util.LinkedHashMap<String, byte[]> meta = new java.util.LinkedHashMap<>();
+            try (ZipFile zf = new ZipFile(baseApk)) {
+                Enumeration<? extends ZipEntry> en = zf.entries();
+                while (en.hasMoreElements()) {
+                    ZipEntry e = en.nextElement();
+                    if (!e.getName().startsWith("META-INF/")) continue;
+                    try (InputStream in = zf.getInputStream(e)) {
+                        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                        meta.put(e.getName(), bos.toByteArray());
+                    }
+                }
+            }
+            if (meta.isEmpty()) return null;
+            File out = new File(getCacheDir(), "merged_signed.apk");
+            if (out.exists()) out.delete();
+            try (ZipFile zf = new ZipFile(merged);
+                 OutputStream os = new FileOutputStream(out)) {
+                ZipWriter zw = new ZipWriter(os);
+                Enumeration<? extends ZipEntry> en = zf.entries();
+                while (en.hasMoreElements()) {
+                    ZipEntry e = en.nextElement();
+                    if (e.getName().startsWith("META-INF/")) continue;
+                    try (InputStream in = zf.getInputStream(e)) {
+                        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                        zw.add(e.getName(), bos.toByteArray(), false);
+                    }
+                }
+                for (java.util.Map.Entry<String, byte[]> m : meta.entrySet()) {
+                    zw.add(m.getKey(), m.getValue(), false);
+                }
+                zw.finish();
+            }
+            return (out.exists() && out.length() > 0) ? out : null;
+        } catch (Throwable t) {
+            return null;
         }
     }
 

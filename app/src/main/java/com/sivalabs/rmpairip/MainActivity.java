@@ -143,6 +143,8 @@ public class MainActivity extends Activity {
             launchVirtual(row);
         });
 
+        resumePendingDump();
+
         TextView btnTheme = findViewById(R.id.btnTheme);
         btnTheme.setText(Theme.isLight(this) ? "Light Theme" : "Dark Theme");
         btnTheme.setOnClickListener(v -> Theme.toggle(this));
@@ -1122,6 +1124,42 @@ public class MainActivity extends Activity {
         return legacy;
     }
 
+    /**
+     * The virtual app's native crash kills this process mid-dump. The pending package is kept in
+     * prefs, so the queue continues after the restart (max 3 restarts per package).
+     */
+    private void resumePendingDump() {
+        try {
+            android.content.SharedPreferences sp = getSharedPreferences(RESUME_PREFS, MODE_PRIVATE);
+            final String pkg = sp.getString("pkg", null);
+            if (pkg == null) return;
+            int tries = sp.getInt("tries", 0);
+            if (tries >= 3) {
+                sp.edit().remove("pkg").putInt("tries", 0).apply();
+                return;
+            }
+            sp.edit().putInt("tries", tries + 1).apply();
+            log("resume dump after restart: " + pkg + " (try " + (tries + 1) + ")");
+            mainHandler.postDelayed(() -> {
+                showLoading("Dumping", "Resuming after restart...");
+                executor.execute(() -> {
+                    if (dumpEntries(pkg) > 0) {
+                        getSharedPreferences(RESUME_PREFS, MODE_PRIVATE).edit()
+                                .remove("pkg").putInt("tries", 0).apply();
+                        mainHandler.post(() -> {
+                            hideLoading();
+                            Toast.makeText(this, "Dump ready · entries " + dumpEntries(pkg),
+                                    Toast.LENGTH_LONG).show();
+                        });
+                        return;
+                    }
+                    autoDumpQueue(pkg);
+                });
+            }, 1500);
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** entries in the pairip_dump.json of a package (0 = no file yet). */
     private int dumpEntries(String pkg) {
         try {
@@ -1144,7 +1182,11 @@ public class MainActivity extends Activity {
      * Auto dump queue: the container app usually dies early (PairIP anti-tamper), so relaunch it
      * in rounds - each round adds the classes it reached to the dump. Runs on the executor.
      */
+    private static final String RESUME_PREFS = "dumpresume";
+
     private void autoDumpQueue(String pkg) {
+        getSharedPreferences(RESUME_PREFS, MODE_PRIVATE).edit()
+                .putString("pkg", pkg).apply();
         final int rounds = 5;
         int last = -1;
         for (int round = 1; round <= rounds; round++) {
@@ -1177,6 +1219,7 @@ public class MainActivity extends Activity {
             }
         }
         final int total = dumpEntries(pkg);
+        getSharedPreferences(RESUME_PREFS, MODE_PRIVATE).edit().remove("pkg").apply();
         log("auto dump finished: entries=" + total);
         mainHandler.post(() -> {
             updateLoading(100, "Dump finished · entries " + total);

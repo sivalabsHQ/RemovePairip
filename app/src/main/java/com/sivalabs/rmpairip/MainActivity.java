@@ -434,11 +434,12 @@ public class MainActivity extends Activity {
                     mainHandler.post(() -> Toast.makeText(this, "Libs: " + libInfo, Toast.LENGTH_LONG).show());
                     mainHandler.post(() -> updateLoading(90, "Launching app in container..."));
                     BlackBoxCore.get().stopPackage(p, 0);
-                    BlackBoxCore.get().launchApk(p, 0);
+                    final boolean launched = BlackBoxCore.get().launchApk(p, 0);
+                    final boolean inst = BlackBoxCore.get().isInstalled(p, 0);
                     mainHandler.post(() -> {
                         hideLoading();
-                        Toast.makeText(this, "Launched " + p + " - checking container log...",
-                                Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, "launchApk=" + launched + " installed=" + inst
+                                + " - checking container log...", Toast.LENGTH_LONG).show();
                     });
                     showContainerLog(5000);
                 } else {

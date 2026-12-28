@@ -278,13 +278,16 @@ public class MainActivity extends Activity {
     }
 
     /** Copy the split APKs' .so files into the virtual app's lib dir (BEnvironment.getDataLibDir). */
-    private void copySplitLibs(File bundleDir, String pkg) {
+    private String copySplitLibs(File bundleDir, String pkg) {
+        int copied = 0;
+        String path = "?";
         try {
             File libDir = top.niunaijun.blackbox.core.env.BEnvironment.getDataLibDir(pkg, 0);
-            if (libDir == null) return;
-            if (!libDir.exists() && !libDir.mkdirs()) return;
+            if (libDir == null) return "libDir null";
+            path = libDir.getAbsolutePath();
+            if (!libDir.exists() && !libDir.mkdirs()) return "mkdir failed: " + path;
             File[] apks = bundleDir.listFiles();
-            if (apks == null) return;
+            if (apks == null) return "no apks";
             for (File apk : apks) {
                 try (ZipFile zf = new ZipFile(apk)) {
                     Enumeration<? extends ZipEntry> en = zf.entries();
@@ -299,12 +302,15 @@ public class MainActivity extends Activity {
                             int r;
                             while ((r = in.read(buf)) > 0) os.write(buf, 0, r);
                         }
+                        copied++;
                     }
                 } catch (Throwable ignored) {
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            return "error: " + t;
         }
+        return copied + " libs -> " + path;
     }
 
     private static void deleteTree(File f) {
@@ -367,7 +373,8 @@ public class MainActivity extends Activity {
                 String p = (pkg != null && !pkg.isEmpty()) ? pkg : (res != null ? res.packageName : null);
                 if (ok && p != null) {
                     mainHandler.post(() -> updateLoading(70, "Copying native libs..."));
-                    if (bundleDir != null) copySplitLibs(bundleDir, p);
+                    final String libInfo = bundleDir != null ? copySplitLibs(bundleDir, p) : "single apk";
+                    mainHandler.post(() -> Toast.makeText(this, "Libs: " + libInfo, Toast.LENGTH_LONG).show());
                     mainHandler.post(() -> updateLoading(90, "Launching app in container..."));
                     BlackBoxCore.get().stopPackage(p, 0);
                     BlackBoxCore.get().launchApk(p, 0);

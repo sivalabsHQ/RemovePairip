@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
     static final String PAIRIP_APP_CLASS = "com.pairip.application.Application";
     static final String GMS_PACKAGE = "com.google.android.gms";
     private static final int REQ_FILE = 5001;
+    private static final int REQ_MERGE = 5002;
     private static final String ACTION_INSTALL_RESULT = "com.sivalabs.rmpairip.INSTALL_RESULT";
     private BroadcastReceiver installReceiver;
     private Uri pickedUri;
@@ -147,6 +148,7 @@ public class MainActivity extends Activity {
         btnTheme.setOnClickListener(v -> Theme.toggle(this));
         findViewById(R.id.btnFile).setOnClickListener(v -> pickFile());
         findViewById(R.id.btnSmali).setOnClickListener(v -> openSmaliHard());
+        findViewById(R.id.btnMerge).setOnClickListener(v -> pickMergeFile());
 
         findViewById(R.id.btnGms).setOnClickListener(v -> toggleGms());
         findViewById(R.id.btnReports).setOnClickListener(v ->
@@ -234,6 +236,92 @@ public class MainActivity extends Activity {
         if (loadingOverlay != null) loadingOverlay.setVisibility(View.GONE);
     }
 
+    private void pickMergeFile() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        startActivityForResult(i, REQ_MERGE);
+    }
+
+    /**
+     * Merge an .apks bundle into one APK and drop the PairIP LicenseCheck components
+     * (com.pairip.licensecheck.LicenseActivity / LicenseContentProvider) from the manifest -
+     * the same manifest sanitize Smali Fox's apkpatcher Merger does.
+     */
+    private void mergeApks(final Uri uri) {
+        showLoading("Merging APKs", "Extracting bundle...");
+        executor.execute(() -> {
+            try {
+                File cached = copyToCache(uri);
+                File dir = extractBundle(cached);
+                if (dir == null) {
+                    mainHandler.post(() -> {
+                        hideLoading();
+                        Toast.makeText(this, "Not an .apks bundle", Toast.LENGTH_LONG).show();
+                    });
+                    return;
+                }
+                mainHandler.post(() -> updateLoading(30, "Merging modules..."));
+                com.reandroid.apk.ApkBundle bundle = new com.reandroid.apk.ApkBundle();
+                bundle.loadApkDirectory(dir);
+                com.reandroid.apk.ApkModule module = bundle.mergeModules();
+                mainHandler.post(() -> updateLoading(60, "Sanitizing manifest..."));
+                com.reandroid.arsc.chunk.xml.AndroidManifestBlock manifest = module.getAndroidManifest();
+                String pkg = null;
+                if (manifest != null) {
+                    pkg = manifest.getPackageName();
+                    try {
+                        manifest.setExtractNativeLibs(Boolean.TRUE);
+                    } catch (Throwable ignored) {
+                    }
+                    com.reandroid.arsc.chunk.xml.ResXmlElement app = manifest.getApplicationElement();
+                    if (app != null) {
+                        app.removeElementsIf(el -> {
+                            String n = com.reandroid.arsc.chunk.xml.AndroidManifestBlock.getAndroidNameValue(el);
+                            return n != null && n.contains("com.pairip.licensecheck");
+                        });
+                    }
+                }
+                mainHandler.post(() -> updateLoading(80, "Writing merged APK..."));
+                String name = pkg != null ? pkg : "merged";
+                File outDir = new File(DUMP_ROOT, name);
+                outDir.mkdirs();
+                File out = new File(outDir, name + "_merged.apk");
+                module.writeApk(out);
+                try {
+                    module.close();
+                } catch (Throwable ignored) {
+                }
+                final String outPath = out.getAbsolutePath();
+                final long size = out.length();
+                mainHandler.post(() -> {
+                    updateLoading(100, "Done");
+                    hideLoading();
+                    new android.app.AlertDialog.Builder(this)
+                            .setTitle("Merged APK")
+                            .setMessage(outPath + "\n" + (size / 1024) + " KB\nPairIP LicenseCheck components removed")
+                            .setPositiveButton("Close", null)
+                            .setNeutralButton("Open Location", (d, w) -> {
+                                try {
+                                    Intent i = new Intent(Intent.ACTION_VIEW);
+                                    i.setDataAndType(Uri.parse("content://com.android.externalstorage.documents/document/"
+                                            + Uri.encode("primary:sivalabs/pairip/" + name)),
+                                            "vnd.android.document/directory");
+                                    startActivity(i);
+                                } catch (Throwable ignored) {
+                                }
+                            })
+                            .show();
+                });
+            } catch (Throwable t) {
+                mainHandler.post(() -> {
+                    hideLoading();
+                    Toast.makeText(this, "Merge failed: " + t, Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
     /** Opens the bundled Smali Hard (smalifox) analyzer/patcher UI. */
     private void openSmaliHard() {
         try {
@@ -259,7 +347,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_FILE || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        if (requestCode == REQ_MERGE) {
+            mergeApks(data.getData());
+            return;
+        }
+        if (requestCode != REQ_FILE) return;
         // simple flow: pick a file -> install it on the phone right away; the app then shows in
         // the list and the normal Install (container) -> row tap (launch) -> dump flow runs.
         installOnPhone(data.getData());

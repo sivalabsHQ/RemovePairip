@@ -159,17 +159,71 @@ com.sivalabs.rmpairip:style/LauncherTheme = 0x7f11011f
 com.sivalabs.rmpairip:xml/filepath = 0x7f130000
 ```
 
-## Troubleshooting
+## Errors faced and their fixes
 
-| Symptom | Cause / fix |
-| --- | --- |
-| `Parser apk error` on install | The APK is unsigned/modified — install the original file (Install on Phone keeps the original signature) |
-| `Invalid split APK set` when patching | The installed app has a single APK — the picker asks for the original `.apks` |
-| `ProxyActivity` NPE (`getApplication()` null) | The virtual app's Application failed to start — usually the split `.so` files are missing; use Pick File → Install on Phone, then Install (container) |
-| `libpairipcore.so` SIGSEGV | PairIP's own anti-tamper: it kills the process when the environment is modified (container hooks, missing splits, repackaged APK) |
-| Dumps screen empty | No `pairip_dump.json` in `sivalabs/pairip/<pkg>/` yet — run the dump flow first |
-| App shows "LicenseCheck only" and no dump JSON | That app uses PairIP LicenseCheck without the VM — there is nothing to dump and no patch needed |
-| GMS crashes with `INTERACT_ACROSS_USERS` / `ACCESS_FINE_LOCATION` | Handled by `BroadcastFix` / `LocationFix` + the runtime location permission request |
+Everything that broke during development, with the cause and where the fix lives - use this when a
+new error shows up.
+
+### App build / startup
+
+| Error | Cause | Fix |
+| --- | --- | --- |
+| `Resources$NotFoundException` / `InflateException` on launch | dumper resources missing (`activity_launcher`, `ic_launcher`, `raw/temp`, `LauncherTheme`, `iv_icon`) | added them + pinned the ids with `aapt2 link --stable-ids /scratch/work/stable-ids.txt` |
+| `NoClassDefFoundError: black/android/os/BRUserHandle` | fake framework (`black/*`) dex missing | bundled `classes5.dex` (black/* + org.jf.util) and `classes6.dex` (androidx/kotlin) |
+| `TextView` InflateException after the theme work | `values-v27/styles.xml` overrode `AppTheme` without the new `c*` attrs | deleted `values-v27/`; the theme attrs live in `res/values/attrs.xml` |
+| BlackBox Reborn swap broke the dump hook | Reborn's `libblackbox.so` lacks `init_seccomp`, `new_nativeLoad`, `DexFileHook::init`, `VMClassLoaderHook::init` | reverted - the dumper's `libPairipDumper.so` is required |
+| `SecurityException` in `IConnectivityManagerProxy.getNetworkInfoForUid` (Android 16) | BlackBox forwards to the real service, needs NETWORK_STACK | `ConnectivityFix` wraps the method and returns a fallback `NetworkInfo` |
+| `UndeclaredThrowableException` at `$Proxy.getLastLocation` (GMS) | BlackBox `ILocationManagerProxy` hook, uid without location permission | fixed with a runtime location permission + `LocationFix`; both removed later (not needed) |
+| `UndeclaredThrowableException` at `$Proxy.broadcastIntentWithFeature` - `INTERACT_ACROSS_USERS` | GMS sends `sendBroadcastAsUser(..., user = -1)` | `BroadcastFix` retries with user 0, then returns 0 |
+| Play Store `ClassCastException: Cannot cast thp to ayrg` (finsky SecurityHub) | Play Store's own code inside the container | GMS install now installs only `GOOGLE_SERVICE` (Play Store skipped) |
+| `GMS install failed: NoSuchFieldError` (`GOOGLE_SERVICE`) | that field is not public in BlackBox's `GmsCore` | the Install GMS button was removed |
+| Android 17 blocks logcat | no logcat for apps | `AppLog` writes `sivalabs/pairip/rmpairip.log`; the **Log** pill shows it (Copy / Clear) |
+| `INSTALL_FAILED_NO_MATCHING_ABIS` (status 7) | 32-bit only APK on a 64-bit only phone (or vice versa) | ABI pre-check in `installOnPhone` (dialog before installing) + readable `installStatusText()` |
+| Install on Phone: `Install result: -1 null` | `STATUS_PENDING_USER_ACTION` - the app must start the confirmation dialog | the receiver starts `Intent.EXTRA_INTENT` (FLAG_ACTIVITY_NEW_TASK) |
+| 32-bit phone: APK won't install / `libPairipDumper.so` missing | only arm64 lib was bundled | added `lib/armeabi-v7a/libPairipDumper.so` (NewBlackbox 2.0 32-bit `libblackbox.so`) + `RmApp.is64Bit()` ABI log |
+
+### Container / dump
+
+| Error | Cause | Fix |
+| --- | --- | --- |
+| Container app dies with SIGSEGV in `libpairipcore.so` | PairIP anti-tamper detects hooks / missing splits / re-signed APK | install the original `.apks` on the phone (all splits), then **Install** (container) + row tap |
+| `pairip_dump.json` never appears | app died before the dump was written, or the folder was deleted | dump is per-run (36 entries); `autoDumpQueue` relaunches in rounds and reads the entries after `stopPackage` |
+| `Auto dump … entries 0` | the dumper rewrites the file during the run; the old code read it while empty | `autoDumpQueue` stops the container, waits 2 s, then counts |
+| Dump folder disappears after uninstalling the target app | `UninstallCleanupReceiver` deleted `sivalabs/pairip/<pkg>` on `PACKAGE_REMOVED` | receiver removed - nothing in the app deletes the JSON or the patched APK |
+| Dumps delete button wiped json + patched APK | `confirmDelete` deleted the whole folder | now only hides the row (`hidden_<pkg>` in prefs); legacy migration copies instead of moving |
+| Dump looks complete but the patch is partial | the dump has 36 entries, the APK has 22 `VMRunner.invoke` call sites | `DexScan.countVmRunnerInvokes` shows "N VMRunner call(s) left" in the result dialog |
+| Dumps card: "LicenseCheck only" and no JSON | that app has no PairIP VM (`libpairipcore.so`), only licensecheck | nothing to dump; no patch needed |
+
+### Patch flow
+
+| Error | Cause | Fix |
+| --- | --- | --- |
+| `Invalid split APK set` | installed app is a single APK (no splits) | `pickApks` asks for the original `.apks`; `runPatch` re-runs with that uri |
+| Patch: `FileNotFoundException …/<name>.apk/Temp_Mail_unlocked.apk` | `ApkAnalyzerEngine.patchAndExport` takes an output **directory** | pass `cache/patched_exports` and copy `PatchResult.outputFile` out |
+| Smali: "Patch error" same ENOENT | same directory issue | fixed in `SmaliActivity.patchNow` |
+| Smali: `+ Select` does nothing | smalifox `Hit.autoChecked` / `selectedAction` are `public final` | `setAccessible(true)` before writing (`SmaliActivity.setBool/setObj`) |
+| Smali: native `.so` filter empty, totals wrong, no signature scan | only `report.hits` was rendered | `entries()` merges `hits` + `nativeHits` + `signatureChecks`; chips/counts/select/patch cover all three |
+| Smali: native hits show `ElfSoAnalyzer$NativeHit@…` | `toString()` | `describeNativeHit()` reads badge/title/symbolName/soBaseName/locationHint |
+| Smali: Installed App picker without icons / stays open after select | plain `setItems` | custom dialog rows with icons, dismissed on click |
+| `SoLoaderDSONotFoundError: libpairipcore.so` | the patcher removes the lib; `libhermes.so` / `libreactnative.so` have `DT_NEEDED: libpairipcore.so` and SoLoader loads it | `PairipLibFix.restore` puts the original lib back (from installed splits / `.apks`) |
+| Native crash `pc … libpairipcore.so` after restoring the lib | PairIP's own init_array constructors + `JNI_OnLoad` anti-tamper | `PairipLibFix.neutralize`: `DT_INIT_ARRAYSZ = 0`, `JNI_OnLoad` -> `movz w0,#1,lsl 16; movk w0,#6; ret` |
+| `UnsatisfiedLinkError: cannot locate symbol "ExecuteProgram"` | removing the lib breaks the `DT_NEEDED` symbol | keep the lib (neutralized) - `ExecuteProgram` export stays |
+| White screen, app closes | un-restored `VMRunner.invoke` callers got `null` -> NPE | `VmRunnerStub.stub` replaces their bodies with a default return per return type |
+| `dexlib2` missing at compile time | the stubber uses `org.jf.dexlib2.immutable.*` | add the APKEditor jar to `javac -classpath` (at runtime the classes come from `classes3.dex`) |
+| `smali_picked.bin` as target name | the picker's temp cache file name | harmless, the report shows the real package name |
+
+### UI / misc
+
+| Error | Cause | Fix |
+| --- | --- | --- |
+| Folder dialog: no scrolling | dialog content was taller than the screen | content is inside a `ScrollView` |
+| Folder dialog: `SecurityException: UID…` when opening an app | a tree-handler app was given a directory URI | `FolderOpener.openHandler`: dir-handler -> dir intent, tree-handler -> `OPEN_DOCUMENT_TREE`, fallback -> launcher intent |
+| Folder dialog: many apps missing (MT Manager) | only 2 intent queries were used | queries for dir URI, `OPEN_DOCUMENT_TREE`, `resource/folder`, `GET_CONTENT` + dedupe |
+| "All apps" list caused errors | - | removed; only handler apps are listed |
+| `Downloads/SmaliHard` report file appears | smalifox `MainActivity` (`saveReportToDownloads`) was still in `classes7.dex` | stripped 76 MainActivity* classes from the dex + manifest entry |
+| Version badge shown in the Smali header | - | removed |
+| Location permission dialog on start | added only for the cumta run | removed (`LocationFix` + `requestLocationPermission` deleted) |
+| 32-bit: GMS/container not verified | 32-bit native lib is NewBlackbox's (no `init_seccomp`) | the call sits in a catch-all in `BActivityThread`; Smali screen is pure Java and always works |
 
 
 ## 32-bit (armeabi-v7a) support

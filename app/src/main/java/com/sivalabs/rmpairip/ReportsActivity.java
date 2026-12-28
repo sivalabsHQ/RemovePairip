@@ -293,6 +293,20 @@ public class ReportsActivity extends Activity {
         FolderOpener.open(this, rel);
     }
 
+    /** The patched APK for this package, if a patch was already done. */
+    private File findPatchedFile(String pkg) {
+        File[] roots = {DUMP_ROOT, LEGACY_ROOT};
+        for (File root : roots) {
+            File dir = new File(root, pkg);
+            File[] files = dir.listFiles();
+            if (files == null) continue;
+            for (File f : files) {
+                if (f.getName().endsWith("_patched.apk")) return f;
+            }
+        }
+        return null;
+    }
+
     private void patch(DumpItem item) {
         AppLog.log(this, "patch " + item.packageName + " json=" + item.jsonPath);
         File outDir = new File(DUMP_ROOT, item.packageName);
@@ -430,6 +444,7 @@ public class ReportsActivity extends Activity {
             View btnDelete = convertView.findViewById(R.id.btnDeleteReport);
             View btnEdit = convertView.findViewById(R.id.btnCopyPath);
             View btnPatch = convertView.findViewById(R.id.btnViewReport);
+            View btnOpenPatched = convertView.findViewById(R.id.btnOpenPatched);
 
             tvName.setText("App Name : " + item.appName);
             tvPkg.setText("Package : " + item.packageName);
@@ -442,6 +457,13 @@ public class ReportsActivity extends Activity {
                 pickApks(item);
                 return true;
             });
+            File patched = findPatchedFile(item.packageName);
+            if (patched != null) {
+                btnOpenPatched.setVisibility(View.VISIBLE);
+                btnOpenPatched.setOnClickListener(v -> openLocation(patched));
+            } else {
+                btnOpenPatched.setVisibility(View.GONE);
+            }
             return convertView;
         }
     }

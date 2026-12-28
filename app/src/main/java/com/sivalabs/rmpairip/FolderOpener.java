@@ -113,24 +113,6 @@ public final class FolderOpener {
         } catch (Throwable ignored) {
         }
 
-        // 3. every launchable app (nothing missing)
-        final List<ResolveInfo> allApps = new ArrayList<>();
-        try {
-            Intent main = new Intent(Intent.ACTION_MAIN);
-            main.addCategory(Intent.CATEGORY_LAUNCHER);
-            List<ResolveInfo> r = pm.queryIntentActivities(main, 0);
-            if (r != null) {
-                Set<String> pk = new HashSet<>();
-                for (ResolveInfo ri : r) {
-                    if (ri.activityInfo == null) continue;
-                    if (pk.add(ri.activityInfo.packageName)) allApps.add(ri);
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        java.util.Collections.sort(allApps, (x, y) -> String.valueOf(x.loadLabel(pm))
-                .compareToIgnoreCase(String.valueOf(y.loadLabel(pm))));
-
         LinearLayout root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(a, 20);
@@ -158,19 +140,6 @@ public final class FolderOpener {
             final String name = ri.activityInfo.name;
             final boolean isDir = dirKeys.contains(pkg + "/" + name);
             addRow(a, root, pm, ri, () -> openHandler(a, view, pkg, name, isDir, dirUri));
-        }
-
-        TextView tvAll = new TextView(a);
-        tvAll.setText("All apps");
-        tvAll.setTextSize(13);
-        tvAll.setTextColor(Theme.color(a, R.attr.cText));
-        tvAll.setPadding(0, dp(a, 16), 0, dp(a, 4));
-        root.addView(tvAll);
-
-        for (final ResolveInfo ri : allApps) {
-            final String pkg = ri.activityInfo.packageName;
-            final String name = ri.activityInfo.name;
-            addRow(a, root, pm, ri, () -> openHandler(a, view, pkg, name, false, dirUri));
         }
 
         new AlertDialog.Builder(a)

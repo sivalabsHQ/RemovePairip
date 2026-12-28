@@ -88,6 +88,7 @@ public class ReportsActivity extends Activity {
 
     private void loadDumps() {
         executor.execute(() -> {
+            migrateLegacy();
             List<DumpItem> loaded = new ArrayList<>();
             java.util.Set<String> seen = new java.util.HashSet<>();
             for (File root : new File[]{DUMP_ROOT, LEGACY_ROOT}) {
@@ -117,6 +118,52 @@ public class ReportsActivity extends Activity {
                 adapter.notifyDataSetChanged();
             });
         });
+    }
+
+    /** Dumper code writes to /storage/emulated/0/Pairip/<pkg>/ - move those dumps to sivalabs/pairip/<pkg>/. */
+    private void migrateLegacy() {
+        File[] dirs = LEGACY_ROOT.listFiles();
+        if (dirs == null) return;
+        for (File d : dirs) {
+            if (!d.isDirectory()) continue;
+            File json = new File(d, "pairip_dump.json");
+            if (!json.exists()) continue;
+            File target = new File(DUMP_ROOT, d.getName());
+            if (target.exists()) continue;
+            if (!DUMP_ROOT.exists()) DUMP_ROOT.mkdirs();
+            if (copyDir(d, target)) {
+                deleteRecursive(d);
+                prefs().edit().remove("json_" + d.getName()).apply();
+            }
+        }
+    }
+
+    private static boolean copyDir(File src, File dst) {
+        try {
+            if (!dst.exists() && !dst.mkdirs()) return false;
+            File[] children = src.listFiles();
+            if (children == null) return false;
+            for (File c : children) {
+                File t = new File(dst, c.getName());
+                if (c.isDirectory()) {
+                    if (!copyDir(c, t)) return false;
+                } else {
+                    java.io.FileInputStream in = new java.io.FileInputStream(c);
+                    java.io.FileOutputStream out = new java.io.FileOutputStream(t);
+                    try {
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    } finally {
+                        try { in.close(); } catch (Exception ignored) {}
+                        try { out.close(); } catch (Exception ignored) {}
+                    }
+                }
+            }
+            return true;
+        } catch (Exception ex) {
+            return false;
+        }
     }
 
     private void confirmDelete(DumpItem item) {

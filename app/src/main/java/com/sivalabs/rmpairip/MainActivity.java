@@ -1086,11 +1086,47 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** the dump JSON of a package - sivalabs/pairip first, then the dumper's legacy /Pairip. */
+    private File dumpJsonFile(String pkg) {
+        File f = new File(new File(DUMP_ROOT, pkg), "pairip_dump.json");
+        if (f.exists()) return f;
+        File legacyDir = new File(LEGACY_ROOT, pkg);
+        File legacy = new File(legacyDir, "pairip_dump.json");
+        if (!legacy.exists()) return null;
+        // the dumper writes to /storage/emulated/0/Pairip/<pkg> - copy it to our folder
+        try {
+            File dir = new File(DUMP_ROOT, pkg);
+            dir.mkdirs();
+            File[] children = legacyDir.listFiles();
+            if (children != null) {
+                for (File c : children) {
+                    if (c.isDirectory()) continue;
+                    File t = new File(dir, c.getName());
+                    if (t.exists() && t.lastModified() >= c.lastModified()) continue;
+                    java.io.FileInputStream in = new java.io.FileInputStream(c);
+                    java.io.FileOutputStream out = new java.io.FileOutputStream(t);
+                    try {
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    } finally {
+                        try { in.close(); } catch (Exception ignored) {}
+                        try { out.close(); } catch (Exception ignored) {}
+                    }
+                }
+            }
+            log("copied legacy dump " + pkg + " -> " + dir);
+            if (f.exists()) return f;
+        } catch (Throwable ignored) {
+        }
+        return legacy;
+    }
+
     /** entries in the pairip_dump.json of a package (0 = no file yet). */
     private int dumpEntries(String pkg) {
         try {
-            File f = new File(new File(DUMP_ROOT, pkg), "pairip_dump.json");
-            if (!f.exists()) return 0;
+            File f = dumpJsonFile(pkg);
+            if (f == null || !f.exists()) return 0;
             String s = new String(java.nio.file.Files.readAllBytes(f.toPath()),
                     java.nio.charset.StandardCharsets.UTF_8);
             int c = 0, i = 0;

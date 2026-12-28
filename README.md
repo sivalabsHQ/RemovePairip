@@ -89,8 +89,10 @@ RemovePairip/
 │       ├── java/com/sivalabs/rmpairip/
 │       │   ├── MainActivity.java          PairIP app list, GMS, Pick File, install/launch
 │       │   ├── ReportsActivity.java       Dumps: loading overlay, Patch APK, delete, migrate
-│       │   ├── ReportDetailActivity.java  APK inspection report + PairIP card
-│       │   ├── InspectorEngine.java       manifest / dex / libs / permissions / signature
+│       │   ├── SmaliActivity.java         Smali Hard screen (smalifox engine) in our glass design
+│       │   ├── FolderOpener.java          Open-with chooser / file manager list for a folder
+│       │   ├── AppLog.java                file log (rmpairip.log) - works without logcat
+│       │   ├── BroadcastFix.java          IActivityManagerProxy broadcastIntent user -1 fix
 │       │   ├── ApkLogic.java              PairIP detect + lib patch (donor)
 │       │   ├── Elf.java / ElfParser.java  DT_NEEDED parser
 │       │   ├── ZipWriter.java             aligned zip writer

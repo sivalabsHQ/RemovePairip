@@ -197,6 +197,11 @@ public class MainActivity extends Activity {
 
         requestAllFilesAccess();
         loadPairipApps();
+        if (!RmApp.is64Bit()) {
+            log("32-bit mode (armeabi-v7a): container uses the 32-bit native lib");
+            Toast.makeText(this, "32-bit mode: container uses the armeabi-v7a native lib",
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     @Override

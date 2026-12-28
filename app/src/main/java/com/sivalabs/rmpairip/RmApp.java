@@ -12,9 +12,23 @@ public class RmApp extends BoxApplication {
     private static final String PREFS = "rmpairip_fix";
     private static final String KEY_SUCONF = "shared_user_conf_reset_v1";
 
+    /** true when the process runs 64-bit (arm64-v8a lib is used); false = 32-bit (armeabi-v7a). */
+    public static boolean is64Bit() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 23) return android.os.Process.is64Bit();
+        } catch (Throwable ignored) {
+        }
+        for (String abi : android.os.Build.SUPPORTED_ABIS) {
+            if ("arm64-v8a".equals(abi)) return true;
+        }
+        return false;
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
+        AppLog.log(this, "ABI: " + java.util.Arrays.toString(android.os.Build.SUPPORTED_ABIS)
+                + " process64=" + is64Bit());
         ConnectivityFix.install();
         BroadcastFix.install();
         resetSharedUserConfOnce();

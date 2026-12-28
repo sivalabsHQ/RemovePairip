@@ -25,6 +25,15 @@
         android:textSize="13sp"
         android:typeface="monospace" />
 
+    <TextView
+        android:id="@+id/tvResultNote"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Unsigned APK - sign it before installing"
+        android:textColor="?attr/cText2"
+        android:textSize="12sp" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

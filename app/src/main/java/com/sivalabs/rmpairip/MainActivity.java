@@ -274,6 +274,37 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /** Open a folder in the system file manager (DocumentsUI) - never the installer. */
+    private void openFolder(String rel) {
+        Uri dirUri = Uri.parse("content://com.android.externalstorage.documents/document/"
+                + Uri.encode("primary:" + rel));
+        String[] comps = {
+                "com.google.android.documentsui/com.google.android.documentsui.files.FilesActivity",
+                "com.android.documentsui/com.android.documentsui.files.FilesActivity"
+        };
+        for (String c : comps) {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW);
+                i.setComponent(android.content.ComponentName.unflattenFromString(c));
+                i.setDataAndType(dirUri, "vnd.android.document/directory");
+                i.putExtra("android.provider.extra.INITIAL_URI", dirUri);
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(i);
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(dirUri, "vnd.android.document/directory");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(i);
+            return;
+        } catch (Throwable ignored) {
+        }
+        Toast.makeText(this, rel, Toast.LENGTH_LONG).show();
+    }
+
     private void pickMergeFile() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -340,16 +371,7 @@ public class MainActivity extends Activity {
                             .setTitle("Merged APK")
                             .setMessage(outPath + "\n" + (size / 1024) + " KB\nPairIP LicenseCheck components removed")
                             .setPositiveButton("Close", null)
-                            .setNeutralButton("Open Location", (d, w) -> {
-                                try {
-                                    Intent i = new Intent(Intent.ACTION_VIEW);
-                                    i.setDataAndType(Uri.parse("content://com.android.externalstorage.documents/document/"
-                                            + Uri.encode("primary:sivalabs/pairip/" + name)),
-                                            "vnd.android.document/directory");
-                                    startActivity(i);
-                                } catch (Throwable ignored) {
-                                }
-                            })
+                            .setNeutralButton("Open Location", (d, w) -> openFolder("sivalabs/pairip/" + name))
                             .show();
                 });
             } catch (Throwable t) {
@@ -839,9 +861,12 @@ public class MainActivity extends Activity {
         Toast.makeText(this, "Installing GMS...", Toast.LENGTH_SHORT).show();
         executor.execute(() -> {
             try {
-                InstallResult r = GmsCore.installGApps(0);
+                // install only Google Play Services (GOOGLE_SERVICE); the Play Store app (GOOGLE_APP)
+                // crashes in the container with its own ClassCastException, so it is left out
+                InstallResult r = GmsCore.installPackages(GmsCore.GOOGLE_SERVICE, 0);
                 mainHandler.post(() -> {
-                    Toast.makeText(this, r.success ? "GMS Installed" : "GMS Install Failed: " + r.msg, Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, r != null && r.success ? "GMS Installed (Play Store skipped)"
+                            : "GMS Install Failed: " + (r != null ? r.msg : "null"), Toast.LENGTH_LONG).show();
                     updateGmsLabel();
                 });
             } catch (Throwable t) {

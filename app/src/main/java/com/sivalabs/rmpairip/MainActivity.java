@@ -29,9 +29,7 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.BufferedReader;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -216,68 +214,6 @@ public class MainActivity extends Activity {
 
     private void hideLoading() {
         if (loadingOverlay != null) loadingOverlay.setVisibility(View.GONE);
-    }
-
-    /** Read our own process log (logd lets an app read its own UID's logs) and show the BlackBox lines. */
-    private void showContainerLog(int delayMs) {
-        showContainerLog(delayMs, null);
-    }
-
-    /** @param since logcat -t time filter ("MM-dd HH:mm:ss.SSS"), null = last 3000 lines */
-    private void showContainerLog(int delayMs, final String since) {
-        mainHandler.postDelayed(() -> executor.execute(() -> {
-            StringBuilder sb = new StringBuilder();
-            try {
-                ProcessBuilder pb = since != null
-                        ? new ProcessBuilder("logcat", "-d", "-t", since)
-                        : new ProcessBuilder("logcat", "-d", "-t", "3000");
-                Process proc = pb.redirectErrorStream(true).start();
-                BufferedReader r = new BufferedReader(new InputStreamReader(proc.getInputStream()));
-                String line;
-                while ((line = r.readLine()) != null) {
-                    String low = line.toLowerCase();
-                    if (low.contains("rmpairip") || low.contains("blackbox") || low.contains("makeapplication")
-                            || low.contains("proxyactivity") || low.contains("bactivitythread")
-                            || low.contains("androidruntime") || low.contains("pairip")
-                            || low.contains("bpackagemanager") || low.contains("bprocessmanager")
-                            || low.contains("exception") || low.contains("unsatisfiedlink")
-                            || low.contains("classnotfound") || low.contains("resources$notfound")) {
-                        sb.append(line).append('\n');
-                        if (sb.length() > 14000) break;
-                    }
-                }
-                proc.destroy();
-            } catch (Throwable t) {
-                sb.append("logcat failed: ").append(t);
-            }
-            final String text = sb.length() == 0 ? "No matching log lines" : sb.toString();
-            mainHandler.post(() -> {
-                android.widget.TextView tv = new android.widget.TextView(this);
-                tv.setText(text);
-                tv.setTextSize(11);
-                tv.setTextIsSelectable(true);
-                tv.setTypeface(android.graphics.Typeface.MONOSPACE);
-                int pad = (int) (16 * getResources().getDisplayMetrics().density);
-                tv.setPadding(pad, pad, pad, pad);
-                android.widget.ScrollView sv = new android.widget.ScrollView(this);
-                sv.addView(tv);
-                new android.app.AlertDialog.Builder(this)
-                        .setTitle("Container log")
-                        .setView(sv)
-                        .setPositiveButton("Close", null)
-                        .setNeutralButton("Copy", (d, w) -> {
-                            try {
-                                android.content.ClipboardManager cm =
-                                        (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                                cm.setPrimaryClip(android.content.ClipData.newPlainText("container log", text));
-                                Toast.makeText(this, "Log copied", Toast.LENGTH_SHORT).show();
-                            } catch (Throwable t) {
-                                Toast.makeText(this, "Copy failed: " + t, Toast.LENGTH_LONG).show();
-                            }
-                        })
-                        .show();
-            });
-        }), delayMs);
     }
 
     private void pickFile() {
@@ -621,17 +557,10 @@ public class MainActivity extends Activity {
                     final boolean inst = BlackBoxCore.get().isInstalled(p, 0);
                     mainHandler.post(() -> {
                         hideLoading();
-                        Toast.makeText(this, "launched=" + launchedF + " installed=" + inst + " " + howF
-                                + " - checking container log...", Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, "Launched " + p + (launchedF ? "" : " (launch failed: " + howF + ")"),
+                                Toast.LENGTH_LONG).show();
                     });
-                    showContainerLog(8000, since);
-                    mainHandler.postDelayed(() -> {
-                        File dump = new File(new File(DUMP_ROOT, p), "pairip_dump.json");
-                        String msg = dump.exists()
-                                ? "Dump JSON ready: " + dump.getAbsolutePath()
-                                : "No dump JSON yet: " + dump.getAbsolutePath();
-                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
-                    }, 9000);
+
                 } else {
                     mainHandler.post(() -> {
                         hideLoading();

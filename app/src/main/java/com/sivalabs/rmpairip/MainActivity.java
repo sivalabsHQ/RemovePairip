@@ -213,21 +213,17 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * A single .apk is installed as is.
-     * An .apks/.apkm/.xapk bundle -> extract its APKs, merge them into one APK (ApkBundle) so the
-     * container app has all its splits (libs, resources), and install that.
+     * Install the picked file into the BlackBox container.
+     * - single .apk  -> install as is (original signature kept)
+     * - .apks/.apkm/.xapk bundle -> install its base.apk (original, signed - the merged APK fails
+     *   the signature check / crashes PairIP) and copy the split .so files into the virtual app's
+     *   lib dir so the app's native libs are found.
      */
-    private File apkForInstall(File cached) {
+    private File extractBundle(File cached) {
         try {
-            PackageInfo pi = getPackageManager().getPackageArchiveInfo(cached.getAbsolutePath(), 0);
-            if (pi != null) return cached;
-        } catch (Throwable ignored) {
-        }
-        File dir = new File(getCacheDir(), "bundle_apks");
-        File merged = new File(getCacheDir(), "merged_install.apk");
-        try {
+            File dir = new File(getCacheDir(), "bundle_apks");
             deleteTree(dir);
-            if (!dir.mkdirs() && !dir.exists()) return cached;
+            if (!dir.mkdirs() && !dir.exists()) return null;
             int count = 0;
             try (ZipFile zf = new ZipFile(cached)) {
                 Enumeration<? extends ZipEntry> en = zf.entries();
@@ -245,85 +241,39 @@ public class MainActivity extends Activity {
                     count++;
                 }
             }
-            if (count == 0) return cached;
-            if (count == 1) {
-                File only = dir.listFiles()[0];
-                if (only != null && only.isFile()) return only;
-            }
-            try {
-                com.reandroid.apk.ApkBundle bundle = new com.reandroid.apk.ApkBundle();
-                bundle.loadApkDirectory(dir);
-                com.reandroid.apk.ApkModule module = bundle.mergeModules();
-                if (module != null) {
-                    if (merged.exists()) merged.delete();
-                    module.writeApk(merged);
-                    if (merged.exists() && merged.length() > 0) {
-                        File baseApk = new File(dir, "base.apk");
-                        File signed = copySignature(baseApk, merged);
-                        return signed != null ? signed : merged;
-                    }
-                }
-            } catch (Throwable ignored) {
-            }
-            File base = new File(dir, "base.apk");
-            if (base.exists()) return base;
-            File[] files = dir.listFiles();
-            if (files != null && files.length > 0) return files[0];
-            return cached;
+            return count > 0 ? dir : null;
         } catch (Throwable t) {
-            return cached;
+            return null;
         }
     }
 
-    /**
-     * The merged APK is unsigned - PairIP's native lib checks the APK certificate and crashes
-     * when it is missing. Copy the original META-INF signature files from base.apk into it so
-     * getPackageInfo() reports the original certificate.
-     */
-    private File copySignature(File baseApk, File merged) {
-        if (baseApk == null || !baseApk.exists()) return null;
+    /** Copy the split APKs' .so files into the virtual app's lib dir (BEnvironment.getDataLibDir). */
+    private void copySplitLibs(File bundleDir, String pkg) {
         try {
-            java.util.LinkedHashMap<String, byte[]> meta = new java.util.LinkedHashMap<>();
-            try (ZipFile zf = new ZipFile(baseApk)) {
-                Enumeration<? extends ZipEntry> en = zf.entries();
-                while (en.hasMoreElements()) {
-                    ZipEntry e = en.nextElement();
-                    if (!e.getName().startsWith("META-INF/")) continue;
-                    try (InputStream in = zf.getInputStream(e)) {
-                        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-                        byte[] buf = new byte[65536];
-                        int n;
-                        while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-                        meta.put(e.getName(), bos.toByteArray());
+            File libDir = top.niunaijun.blackbox.core.env.BEnvironment.getDataLibDir(pkg, 0);
+            if (libDir == null) return;
+            if (!libDir.exists() && !libDir.mkdirs()) return;
+            File[] apks = bundleDir.listFiles();
+            if (apks == null) return;
+            for (File apk : apks) {
+                try (ZipFile zf = new ZipFile(apk)) {
+                    Enumeration<? extends ZipEntry> en = zf.entries();
+                    while (en.hasMoreElements()) {
+                        ZipEntry e = en.nextElement();
+                        String n = e.getName();
+                        if (!n.endsWith(".so")) continue;
+                        File out = new File(libDir, new File(n).getName());
+                        try (InputStream in = zf.getInputStream(e);
+                             OutputStream os = new FileOutputStream(out)) {
+                            byte[] buf = new byte[65536];
+                            int r;
+                            while ((r = in.read(buf)) > 0) os.write(buf, 0, r);
+                        }
                     }
+                } catch (Throwable ignored) {
                 }
             }
-            if (meta.isEmpty()) return null;
-            File out = new File(getCacheDir(), "merged_signed.apk");
-            if (out.exists()) out.delete();
-            try (ZipFile zf = new ZipFile(merged);
-                 OutputStream os = new FileOutputStream(out)) {
-                ZipWriter zw = new ZipWriter(os);
-                Enumeration<? extends ZipEntry> en = zf.entries();
-                while (en.hasMoreElements()) {
-                    ZipEntry e = en.nextElement();
-                    if (e.getName().startsWith("META-INF/")) continue;
-                    try (InputStream in = zf.getInputStream(e)) {
-                        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-                        byte[] buf = new byte[65536];
-                        int n;
-                        while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-                        zw.add(e.getName(), bos.toByteArray(), false);
-                    }
-                }
-                for (java.util.Map.Entry<String, byte[]> m : meta.entrySet()) {
-                    zw.add(m.getKey(), m.getValue(), false);
-                }
-                zw.finish();
-            }
-            return (out.exists() && out.length() > 0) ? out : null;
-        } catch (Throwable t) {
-            return null;
+        } catch (Throwable ignored) {
         }
     }
 
@@ -355,14 +305,41 @@ public class MainActivity extends Activity {
         executor.execute(() -> {
             try {
                 File cached = copyToCache(uri);
-                File apk = apkForInstall(cached);
-                InstallResult res = BlackBoxCore.get().installPackageAsUser(apk, 0);
+                PackageInfo pi = null;
+                try {
+                    pi = getPackageManager().getPackageArchiveInfo(cached.getAbsolutePath(), 0);
+                } catch (Throwable ignored) {
+                }
+                File apkToInstall;
+                File bundleDir = null;
+                if (pi != null) {
+                    apkToInstall = cached;
+                } else {
+                    bundleDir = extractBundle(cached);
+                    if (bundleDir == null) {
+                        mainHandler.post(() -> Toast.makeText(this,
+                                "Not an APK or .apks bundle", Toast.LENGTH_LONG).show());
+                        return;
+                    }
+                    File base = new File(bundleDir, "base.apk");
+                    if (!base.exists()) {
+                        File[] fs = bundleDir.listFiles();
+                        base = (fs != null && fs.length > 0) ? fs[0] : null;
+                    }
+                    apkToInstall = base;
+                }
+                if (apkToInstall == null) {
+                    mainHandler.post(() -> Toast.makeText(this, "No APK found in file", Toast.LENGTH_LONG).show());
+                    return;
+                }
+                InstallResult res = BlackBoxCore.get().installPackageAsUser(apkToInstall, 0);
                 boolean ok = res != null && res.success;
                 String p = (pkg != null && !pkg.isEmpty()) ? pkg : (res != null ? res.packageName : null);
                 mainHandler.post(() -> Toast.makeText(this,
                         ok ? "Installed in container: " + p : "Install failed: " + (res != null ? res.msg : "unknown"),
                         Toast.LENGTH_LONG).show());
                 if (ok && p != null) {
+                    if (bundleDir != null) copySplitLibs(bundleDir, p);
                     BlackBoxCore.get().stopPackage(p, 0);
                     BlackBoxCore.get().launchApk(p, 0);
                 }

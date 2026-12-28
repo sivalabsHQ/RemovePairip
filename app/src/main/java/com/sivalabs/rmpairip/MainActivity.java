@@ -1160,6 +1160,43 @@ public class MainActivity extends Activity {
         return legacy;
     }
 
+    /**
+     * Phone-only Frida capture: writes capture_pairip.py + junk_classes_<pkg>.txt for every
+     * PairIP VM app to /storage/emulated/0/sivalabs/frida/ and shows the Termux command.
+     */
+    private void exportFridaFiles() {
+        executor.execute(() -> {
+            StringBuilder cmds = new StringBuilder();
+            int done = 0;
+            for (AppRow r : rows) {
+                if (r.kind != 2) continue;
+                String res = FridaExport.export(MainActivity.this, r.packageName);
+                int i = res.indexOf("Termux:");
+                if (i >= 0) {
+                    cmds.append("\n\n# ").append(r.packageName).append("\n").append(res.substring(i + 7));
+                    done++;
+                }
+            }
+            final String text = done == 0
+                    ? "No PairIP VM app found to export."
+                    : "Files in /storage/emulated/0/sivalabs/frida/" + cmds;
+            mainHandler.post(() -> new android.app.AlertDialog.Builder(this)
+                    .setTitle("Frida files exported")
+                    .setMessage(text)
+                    .setPositiveButton("Copy", (d, w) -> {
+                        try {
+                            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                                    getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("frida", text));
+                            Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+                        } catch (Throwable ignored) {
+                        }
+                    })
+                    .setNegativeButton("OK", null)
+                    .show());
+        });
+    }
+
     /** Frida capture setup (rooted phone): start/stop the bundled frida-server + PC command. */
     private void showFridaDialog() {
         final String msg = FridaSetup.status()
@@ -1177,16 +1214,7 @@ public class MainActivity extends Activity {
                     final String r = FridaSetup.stop(MainActivity.this);
                     mainHandler.post(() -> Toast.makeText(MainActivity.this, r, Toast.LENGTH_SHORT).show());
                 }))
-                .setNeutralButton("Copy cmd", (d, w) -> {
-                    try {
-                        android.content.ClipboardManager cm = (android.content.ClipboardManager)
-                                getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-                        cm.setPrimaryClip(android.content.ClipData.newPlainText(
-                                "frida", FridaSetup.pcCommand("<package>")));
-                        Toast.makeText(this, "Frida command copied", Toast.LENGTH_SHORT).show();
-                    } catch (Throwable ignored) {
-                    }
-                })
+                .setNeutralButton("Export files", (d, w) -> exportFridaFiles())
                 .show();
     }
 

@@ -29,10 +29,37 @@ public class RmApp extends BoxApplication {
         super.onCreate();
         AppLog.log(this, "ABI: " + java.util.Arrays.toString(android.os.Build.SUPPORTED_ABIS)
                 + " process64=" + is64Bit());
+        installCrashLogger();
         ConnectivityFix.install();
         BroadcastFix.install();
         resetSharedUserConfOnce();
         scheduleDumpResave();
+    }
+
+    /**
+     * Virtual apps run inside this process - log their crash stack to rmpairip.log so the reason
+     * a container app dies before the dump is visible without logcat.
+     */
+    private void installCrashLogger() {
+        try {
+            final Thread.UncaughtExceptionHandler prev =
+                    Thread.getDefaultUncaughtExceptionHandler();
+            Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+                try {
+                    StringBuilder sb = new StringBuilder("CRASH " + t.getName() + ": " + e);
+                    StackTraceElement[] st = e.getStackTrace();
+                    for (int i = 0; i < Math.min(st.length, 14); i++) {
+                        sb.append("\n    at ").append(st[i]);
+                    }
+                    Throwable c = e.getCause();
+                    if (c != null) sb.append("\n  cause: ").append(c);
+                    AppLog.log(RmApp.this, sb.toString());
+                } catch (Throwable ignored) {
+                }
+                if (prev != null) prev.uncaughtException(t, e);
+            });
+        } catch (Throwable ignored) {
+        }
     }
 
     /**

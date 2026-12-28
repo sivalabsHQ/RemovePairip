@@ -1145,7 +1145,13 @@ public class MainActivity extends Activity {
         mainHandler.post(() -> {
             updateLoading(100, "Dump finished · entries " + total);
             hideLoading();
-            Toast.makeText(this, "Auto dump finished · entries " + total, Toast.LENGTH_LONG).show();
+            String msg = "Auto dump finished · entries " + total;
+            if (total == 0 && !RmApp.is64Bit()) {
+                msg = "32-bit phone: the PairIP dump hook lives only in the 64-bit native lib"
+                        + " (libPairipDumper.so is arm64-only) - dump needs a 64-bit device.";
+                log("32-bit dump unsupported: no dump hook in the armeabi-v7a native lib");
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
         });
     }
 

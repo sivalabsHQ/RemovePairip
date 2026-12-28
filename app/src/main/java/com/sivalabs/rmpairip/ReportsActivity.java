@@ -113,6 +113,7 @@ public class ReportsActivity extends Activity {
                     if (!d.isDirectory()) continue;
                     String pkg = d.getName();
                     if (!seen.add(pkg)) continue;
+                    if (prefs().getBoolean("hidden_" + pkg, false)) continue;
                     File json = new File(d, "pairip_dump.json");
                     if (!json.exists()) continue;
                     String path = prefs().getString("json_" + pkg, json.getAbsolutePath());
@@ -147,8 +148,8 @@ public class ReportsActivity extends Activity {
             if (target.exists()) continue;
             if (!DUMP_ROOT.exists()) DUMP_ROOT.mkdirs();
             if (copyDir(d, target)) {
-                deleteRecursive(d);
-                prefs().edit().remove("json_" + d.getName()).apply();
+                // keep the old folder too - nothing is deleted
+                AppLog.log(this, "migrated legacy dump " + d.getName() + " (copy)");
             }
         }
     }
@@ -181,26 +182,20 @@ public class ReportsActivity extends Activity {
         }
     }
 
+    /**
+     * Only hides the entry from this list - the pairip_dump.json and the patched APK on disk are
+     * never deleted.
+     */
     private void confirmDelete(DumpItem item) {
         new AlertDialog.Builder(this)
-                .setTitle("Delete dump?")
-                .setMessage(item.packageName + "\n" + item.jsonPath)
-                .setPositiveButton("Delete", (d, w) -> executor.execute(() -> {
-                    File json = new File(item.jsonPath);
-                    File dir = json.getParentFile();
-                    boolean ok = false;
-                    if (dir != null && dir.getName().equals(item.packageName)) {
-                        ok = deleteRecursive(dir);
-                    } else {
-                        ok = json.delete();
-                    }
-                    final boolean done = ok;
-                    mainHandler.post(() -> {
-                        Toast.makeText(this, done ? "Deleted " + item.packageName : "Delete failed", Toast.LENGTH_SHORT).show();
-                        prefs().edit().remove("json_" + item.packageName).apply();
-                        loadDumps();
-                    });
-                }))
+                .setTitle("Remove from list?")
+                .setMessage(item.packageName + "\n" + item.jsonPath
+                        + "\n\nThe JSON and the patched APK stay on disk.")
+                .setPositiveButton("Remove", (d, w) -> {
+                    prefs().edit().putBoolean("hidden_" + item.packageName, true).apply();
+                    Toast.makeText(this, "Removed from list (files kept)", Toast.LENGTH_SHORT).show();
+                    loadDumps();
+                })
                 .setNegativeButton("Cancel", null)
                 .show();
     }

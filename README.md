@@ -172,18 +172,20 @@ com.sivalabs.rmpairip:xml/filepath = 0x7f130000
 | GMS crashes with `INTERACT_ACROSS_USERS` / `ACCESS_FINE_LOCATION` | Handled by `BroadcastFix` / `LocationFix` + the runtime location permission request |
 
 
-## 32-bit (armeabi-v7a) build — Smali-only
+## 32-bit (armeabi-v7a) support
 
-`rmpairip-smali-32bit.apk` is the 32-bit / Smali-only variant: it has **no native library**
-(so it installs on any ABI, including armeabi-v7a) and opens the **Smali Hard** screen directly
-(`lite/AndroidManifest.xml`, launcher = `SmaliActivity`). It contains the smalifox engine
-(`classes2.dex` = the stripped `classes7.dex`) and the same glass UI (Theme, AppLog, FolderOpener).
+`rmpairip-1.0.apk` ships **both** ABIs:
 
-The container / PairIP dump / Patch APK features are **not** in the 32-bit build: they need
-`libPairipDumper.so`, and the dumper only ships an arm64-v8a build
-(`VMClassLoaderHook::init`, `DexFileHook::init`, `init_seccomp`, `new_nativeLoad` — the PairIP
-dump hook lives in that native library).
+- `lib/arm64-v8a/libPairipDumper.so` - the dumper's native lib (BlackBox + PairIP dump hook:
+  `VMClassLoaderHook::init`, `DexFileHook::init`, `init_seccomp`, `new_nativeLoad`)
+- `lib/armeabi-v7a/libPairipDumper.so` - 32-bit BlackBox native (`libblackbox.so` from
+  NewBlackbox 2.0-r1beta, renamed; ELF32 ARM). It has the same BlackBox natives
+  (`init`, `hideXposed`, `getCallingUid`, `addIORule`, `enableIO`, `redirectPath`,
+  `disableHiddenApi`, `DexFileHook`) except the dumper-only `init_seccomp` - that call sits
+  inside a catch-all in `BActivityThread`, so BlackBox still starts on 32-bit.
 
-Build: same pipeline with the lite manifest, `--min-sdk-version 21`, classes
-`SmaliActivity` + `Theme` + `AppLog` + `FolderOpener`, then zip `classes.dex` + `classes2.dex`
-(no `lib/`).
+So the same APK installs and runs on 64-bit and 32-bit (armeabi-v7a) phones. On 32-bit the
+PairIP dump hook depends on the 32-bit lib; the Smali Hard screen (pure Java) always works.
+
+`lite/AndroidManifest.xml` is an optional Smali-only manifest (no native lib at all) used for a
+standalone 32-bit/any-ABI Smali build.

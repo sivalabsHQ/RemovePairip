@@ -1,54 +1,49 @@
-# RemovePairip
+# RemovePairip — SivaLabs RM PairIP
 
-**SivaLabs RM PairIP** — Android app (`com.sivalabs.rmpairip`) for the PairIP pipeline:
-list PairIP apps, install/uninstall GMS in the BlackBox container, dump and patch.
+Android app (`com.sivalabs.rmpairip`) for the PairIP pipeline: list PairIP apps, run them in
+the BlackBox container, dump `pairip_dump.json`, patch an APK from its `.apks` bundle.
 
 > Use only on apps you own or are authorised to modify.
 
-## What the app does
+## Screens
 
-- Lists PairIP apps on the phone (application class `com.pairip.application.Application`)
-- Row tap: launches the app inside the BlackBox container (headless) → the dump hook writes `pairip_dump.json`
-- **Install / Remove**: `BlackBoxCore.installPackageAsUser` / `uninstallPackageAsUser`
-- **Uninstall GMS / Install GMS**: `GmsCore.installGApps` / `uninstallGApps` / `isInstalledGoogleService`
-- **Dumps** screen: reads `sivalabs/pairip/<package>/pairip_dump.json` (legacy `/Pairip/` also read)
-  - **Edit JSON Path** — change the dump path
-  - **Patch** — `PairipPatcher.convertApksToApk(pkg, null, out, json, ctx, cb)` → `sivalabs/pairip/<pkg>/<pkg>_patched.apk`
-- **Lib check** — native `.so` DT_NEEDED (libpairipcore.so) check
+### Main screen (`MainActivity`)
+- Header: app name + **Dark Theme / Light Theme** toggle (theme attrs `?attr/cText` … , saved in prefs)
+- Pills: **Install/Remove GMS** (BlackBox GmsCore) · **Dumps** · **Pick File**
+- PairIP app list (apps with `com.pairip.application.Application`): **Install / Uninstall** (BlackBox
+  container) and row tap = launch in container (`BPackageManager.getLaunchIntentForPackage` →
+  `BlackBoxCore.startActivity`, fallback to the APK's first activity)
+- **Pick File** → `.apks/.apkm/.xapk/.apk` → dialog: **Dump JSON (Container)** / **Patch APK**
+  - Dump: extracts the bundle, installs the original `base.apk` (signature kept), copies the split
+    `.so` files into `BEnvironment.getAppLibDir(pkg)` **and** `BEnvironment.getDataLibDir(pkg, 0)`,
+    launches, then shows the **Container log** dialog (Copy button) 8 s later and a
+    "Dump JSON ready / No dump JSON yet" toast 9 s later
+  - Patch: `PairipPatcher.convertApksToApk(null, uri, out, json, ctx, cb)` with the existing dump JSON
 
-## Structure
+### Dumps screen (`ReportsActivity`)
+- Lists `sivalabs/pairip/<pkg>/pairip_dump.json` (legacy `/Pairip/` is migrated on load)
+- **Change JSON Path** · **Patch APK** (long-press = pick the `.apks` directly) · delete
+- Full-screen glass **loading overlay** (spinner, step text, progress bar, %)
+- Result dialog: **Open Location** (file manager) / **Close**
 
-```text
-RemovePairip/
-├── app/
-│   ├── build.gradle.kts
-│   ├── libs/dex/                 classes2..5.dex (BlackBox Reborn, PairIP patcher, dump, deps)
-│   └── src/main/
-│       ├── AndroidManifest.xml
-│       ├── assets/restoreMethod.dex
-│       ├── java/com/sivalabs/rmpairip/
-│       │   ├── MainActivity.java         PairIP app list, GMS pill, Dumps pill, launch/install/remove
-│       │   ├── ReportsActivity.java      Dumps screen: Edit JSON Path + Patch
-│       │   ├── ReportDetailActivity.java APK inspection report + PairIP card
-│       │   ├── InspectorEngine.java      APK report (manifest, dex, libs, permissions, signature)
-│       │   ├── ApkLogic.java             PairIP detect + lib patch (donor)
-│       │   ├── Elf.java / ElfParser.java DT_NEEDED parser
-│       │   ├── ZipWriter.java            aligned zip writer
-│       │   ├── ApkProvider.java          content:// for install
-│       │   └── RmApp.java
-│       ├── jniLibs/arm64-v8a/libblackbox.so
-│       └── res/ ...
-├── build.gradle.kts
-├── gradle.properties
-└── settings.gradle.kts
-```
+## Fixes carried in the app code
 
-## Third-party parts bundled in `app/libs/dex` + `jniLibs`
+- `Theme.java` — dark/light theme switch + theme-attribute colours
+- `ConnectivityFix.java` — wraps BlackBox `IConnectivityManagerProxy.getNetworkInfoForUid` with a
+  fallback NetworkInfo (Android 14/16 `SecurityException`)
+- `RmApp.java` — extends the dumper's `BoxApplication`; installs the connectivity fix and deletes a
+  corrupt `BEnvironment.getSharedUserConf()` once
+- `MainActivity` — container install/launch, split `.so` copy to both lib dirs, container log capture
+  (`logcat -d -t <launch time>`), dump-ready check
 
-- **BlackBox Reborn v2.1.0** (Android 14–17 compatible fork of NewBlackBox) — `classes2.dex`, `libblackbox.so`
-- **PairIP patcher** (`PairipPatcher`, `DexPatcher/Translation`, dexlib2, reandroid, guava) — `classes3.dex`
-- **Dump hook** (`BoxApplication`, `DumpManager`, lsparanoid) — `classes4.dex`
-- **Support libs** (`black/*` fake framework, org.jf.util, weishu reflection, androidx concurrent) — `classes5.dex`
+## Bundled parts (`app/libs/dex`, `app/src/main/jniLibs`)
+
+- `classes2.dex` — BlackBox (dumper's build, includes the dump hook hooks)
+- `classes3.dex` — PairIP patcher (PairipPatcher, DexPatcher/Translation, dexlib2, reandroid, guava)
+- `classes4.dex` — dump hook (BoxApplication, DumpManager, lsparanoid)
+- `classes5.dex` — `black/*` fake framework + org.jf.util + weishu reflection + androidx.concurrent
+- `classes6.dex` — androidx + kotlin + kotlinx
+- `lib/arm64-v8a/libPairipDumper.so` — BlackBox native lib with the dump hook
 
 ## Version
 

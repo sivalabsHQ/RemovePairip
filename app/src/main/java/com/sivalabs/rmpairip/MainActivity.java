@@ -1085,6 +1085,21 @@ public class MainActivity extends Activity {
                     // 32-bit: no native dump hook - the Java side dump (JavaDump) writes the JSON
                     // right after the virtual Application is created
                     try {
+                        // cache the junk class list here (the scan can fail inside the virtual
+                        // process where BlackBox hooks the PackageManager)
+                        java.util.TreeSet<String> jn = FridaExport.junkNames(this, pkg);
+                        if (!jn.isEmpty()) {
+                            File jd = new File(new File(DUMP_ROOT, pkg), "junk_classes.txt");
+                            jd.getParentFile().mkdirs();
+                            StringBuilder sb = new StringBuilder();
+                            for (String n : jn) sb.append(n).append('\n');
+                            java.nio.file.Files.write(jd.toPath(), sb.toString().getBytes("UTF-8"));
+                            log("cached " + jn.size() + " junk class names for " + pkg);
+                        }
+                    } catch (Throwable t) {
+                        log("junk cache failed: " + t);
+                    }
+                    try {
                         Thread.sleep(12000);
                     } catch (InterruptedException ignored) {
                     }
@@ -1096,12 +1111,24 @@ public class MainActivity extends Activity {
                         Thread.sleep(2000);
                     } catch (InterruptedException ignored) {
                     }
-                    final int entries = dumpEntries(pkg);
-                    log("32-bit java dump: entries=" + entries);
+                    int entries = dumpEntries(pkg);
+                    if (entries == 0) {
+                        // the VM may init a bit later - give it a second window
+                        try {
+                            BlackBoxCore.get().launchApk(pkg, 0);
+                            Thread.sleep(10000);
+                            BlackBoxCore.get().stopPackage(pkg, 0);
+                            Thread.sleep(2000);
+                        } catch (Throwable ignored) {
+                        }
+                        entries = dumpEntries(pkg);
+                    }
+                    final int entries2 = entries;
+                    log("32-bit java dump: entries=" + entries2);
                     mainHandler.post(() -> {
                         hideLoading();
-                        if (entries > 0) {
-                            Toast.makeText(this, "Dump ready · entries " + entries
+                        if (entries2 > 0) {
+                            Toast.makeText(this, "Dump ready · entries " + entries2
                                     + " - patch pannalaam", Toast.LENGTH_LONG).show();
                         } else {
                             show32BitDumpHelp(pkg);

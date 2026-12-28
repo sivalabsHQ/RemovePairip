@@ -57,12 +57,42 @@ public final class JavaDump {
         }
     }
 
+    /** junk class names cached by the main process before the launch (scan in the virtual
+     *  process can fail because BlackBox hooks the PackageManager there). */
+    private static TreeSet<String> cachedNames(Context ctx, String pkg) {
+        TreeSet<String> out = new TreeSet<>();
+        try {
+            File f = new File(new File(Environment.getExternalStorageDirectory(),
+                    "sivalabs/pairip/" + pkg), "junk_classes.txt");
+            if (!f.exists()) return out;
+            for (String line : new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8")
+                    .split("\n")) {
+                line = line.trim();
+                if (!line.isEmpty()) out.add(line);
+            }
+        } catch (Throwable ignored) {
+        }
+        if (out.isEmpty()) out = FridaExport.junkNames(ctx, pkg);
+        return out;
+    }
+
     private static void dump(Context ctx, String pkg, Application app) {
         try {
-            ClassLoader cl = app != null ? app.getClassLoader() : null;
-            if (cl == null) return;
-            TreeSet<String> names = FridaExport.junkNames(ctx, pkg);
+            TreeSet<String> names = cachedNames(ctx, pkg);
+            AppLog.log(ctx, "javadump " + pkg + ": " + names.size() + " junk class names");
             if (names.isEmpty()) return;
+            java.util.List<ClassLoader> loaders = new java.util.ArrayList<>();
+            if (app != null && app.getClassLoader() != null) loaders.add(app.getClassLoader());
+            try {
+                ClassLoader tc = Thread.currentThread().getContextClassLoader();
+                if (tc != null && !loaders.contains(tc)) loaders.add(tc);
+            } catch (Throwable ignored) {
+            }
+            try {
+                ClassLoader sys = ClassLoader.getSystemClassLoader();
+                if (sys != null && !loaders.contains(sys)) loaders.add(sys);
+            } catch (Throwable ignored) {
+            }
             File dir = new File(Environment.getExternalStorageDirectory(), "sivalabs/pairip/" + pkg);
             dir.mkdirs();
             File out = new File(dir, "pairip_dump.json");
@@ -72,7 +102,15 @@ public final class JavaDump {
             int ok = 0;
             for (String n : names) {
                 try {
-                    Class<?> c = Class.forName(n, false, cl);
+                    Class<?> c = null;
+                    for (ClassLoader cl : loaders) {
+                        try {
+                            c = Class.forName(n, false, cl);
+                            if (c != null) break;
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    if (c == null) continue;
                     JSONObject obj = new JSONObject();
                     JSONObject fobj = new JSONObject();
                     String typeName = null;
@@ -91,7 +129,8 @@ public final class JavaDump {
                 } catch (Throwable ignored) {
                 }
             }
-            AppLog.log(ctx, "javadump " + pkg + ": " + ok + "/" + names.size() + " classes");
+            AppLog.log(ctx, "javadump " + pkg + ": " + ok + "/" + names.size() + " classes loaded"
+                    + " (loaders " + loaders.size() + ")");
             if (ok == 0) return;
             try (FileOutputStream os = new FileOutputStream(out)) {
                 os.write(root.toString(2).getBytes("UTF-8"));

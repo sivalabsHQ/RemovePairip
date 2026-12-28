@@ -175,6 +175,7 @@ public class MainActivity extends Activity {
             registerReceiver(installReceiver, filter);
         }
 
+        requestLocationPermission();
         requestAllFilesAccess();
         loadPairipApps();
     }
@@ -620,6 +621,24 @@ public class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    /**
+     * BlackBox's ILocationManagerProxy calls the real location service with our uid; without the
+     * runtime location permission the service throws SecurityException (wrapped in
+     * UndeclaredThrowableException) and kills GMS in the container.
+     */
+    private void requestLocationPermission() {
+        try {
+            if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                    != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{
+                        android.Manifest.permission.ACCESS_FINE_LOCATION,
+                        android.Manifest.permission.ACCESS_COARSE_LOCATION
+                }, 6001);
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     private void requestAllFilesAccess() {

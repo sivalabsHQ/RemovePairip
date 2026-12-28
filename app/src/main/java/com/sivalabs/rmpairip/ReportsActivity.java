@@ -31,7 +31,8 @@ import java.util.concurrent.Executors;
 /** Pairip Dumps screen: lists /storage/emulated/0/Pairip/<pkg>/pairip_dump.json with Edit JSON Path + Patch. */
 public class ReportsActivity extends Activity {
 
-    static final File DUMP_ROOT = new File(Environment.getExternalStorageDirectory(), "Pairip");
+    static final File DUMP_ROOT = new File(Environment.getExternalStorageDirectory(), "sivalabs/pairip");
+    static final File LEGACY_ROOT = new File(Environment.getExternalStorageDirectory(), "Pairip");
     private static final int REQ_DONOR = 3001;
 
     static final class DumpItem {
@@ -86,11 +87,14 @@ public class ReportsActivity extends Activity {
     private void loadDumps() {
         executor.execute(() -> {
             List<DumpItem> loaded = new ArrayList<>();
-            File[] dirs = DUMP_ROOT.listFiles();
-            if (dirs != null) {
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (File root : new File[]{DUMP_ROOT, LEGACY_ROOT}) {
+                File[] dirs = root.listFiles();
+                if (dirs == null) continue;
                 for (File d : dirs) {
                     if (!d.isDirectory()) continue;
                     String pkg = d.getName();
+                    if (!seen.add(pkg)) continue;
                     File json = new File(d, "pairip_dump.json");
                     if (!json.exists()) continue;
                     String path = prefs().getString("json_" + pkg, json.getAbsolutePath());
@@ -111,6 +115,40 @@ public class ReportsActivity extends Activity {
                 adapter.notifyDataSetChanged();
             });
         });
+    }
+
+    private void confirmDelete(DumpItem item) {
+        new AlertDialog.Builder(this)
+                .setTitle("Delete dump?")
+                .setMessage(item.packageName + "\n" + item.jsonPath)
+                .setPositiveButton("Delete", (d, w) -> executor.execute(() -> {
+                    File json = new File(item.jsonPath);
+                    File dir = json.getParentFile();
+                    boolean ok = false;
+                    if (dir != null && dir.getName().equals(item.packageName)) {
+                        ok = deleteRecursive(dir);
+                    } else {
+                        ok = json.delete();
+                    }
+                    final boolean done = ok;
+                    mainHandler.post(() -> {
+                        Toast.makeText(this, done ? "Deleted " + item.packageName : "Delete failed", Toast.LENGTH_SHORT).show();
+                        prefs().edit().remove("json_" + item.packageName).apply();
+                        loadDumps();
+                    });
+                }))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private static boolean deleteRecursive(File f) {
+        if (f.isDirectory()) {
+            File[] children = f.listFiles();
+            if (children != null) {
+                for (File c : children) deleteRecursive(c);
+            }
+        }
+        return f.delete();
     }
 
     private void editJsonPath(DumpItem item) {
@@ -162,7 +200,9 @@ public class ReportsActivity extends Activity {
                     while (in != null && (n = in.read(buf)) > 0) os.write(buf, 0, n);
                 }
                 File target = new File(getPackageManager().getApplicationInfo(item.packageName, 0).sourceDir);
-                File out = new File(DUMP_ROOT, item.packageName + "/" + item.packageName + "_patched.apk");
+                File outDir = new File(DUMP_ROOT, item.packageName);
+                if (!outDir.exists()) outDir.mkdirs();
+                File out = new File(outDir, item.packageName + "_patched.apk");
                 String summary = ApkLogic.patchLibs(target, donor, out);
                 mainHandler.post(() -> Toast.makeText(this, summary, Toast.LENGTH_LONG).show());
             } catch (Exception ex) {
@@ -206,7 +246,7 @@ public class ReportsActivity extends Activity {
             tvPkg.setText("Package : " + item.packageName);
             tvPath.setText("Json Path : " + item.jsonPath);
 
-            btnDelete.setOnClickListener(v -> Toast.makeText(ReportsActivity.this, "Use MT Manager to delete", Toast.LENGTH_SHORT).show());
+            btnDelete.setOnClickListener(v -> confirmDelete(item));
             btnEdit.setOnClickListener(v -> editJsonPath(item));
             btnPatch.setOnClickListener(v -> patch(item));
             return convertView;

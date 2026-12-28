@@ -36,7 +36,8 @@ public class MainActivity extends Activity {
 
     static final String PAIRIP_APP_CLASS = "com.pairip.application.Application";
     static final String GMS_PACKAGE = "com.google.android.gms";
-    static final File DUMP_ROOT = new File(Environment.getExternalStorageDirectory(), "Pairip");
+    static final File DUMP_ROOT = new File(Environment.getExternalStorageDirectory(), "sivalabs/pairip");
+    static final File LEGACY_ROOT = new File(Environment.getExternalStorageDirectory(), "Pairip");
 
     static final class AppRow {
         final String appName;
@@ -98,6 +99,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (tvGmsLabel != null) {
+            tvGmsLabel.setText(isInstalled(GMS_PACKAGE) ? R.string.uninstall_gms : R.string.install_gms);
+        }
         loadPairipApps();
     }
 
@@ -119,22 +123,45 @@ public class MainActivity extends Activity {
     }
 
     private void toggleGms() {
-        boolean gmsInstalled = isInstalled(GMS_PACKAGE);
-        if (gmsInstalled) {
-            Toast.makeText(this, "Uninstalling GMS...", Toast.LENGTH_SHORT).show();
-            Intent i = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + GMS_PACKAGE));
-            try {
-                startActivity(i);
-            } catch (Exception ex) {
-                Toast.makeText(this, "Uninstall failed: " + ex.getMessage(), Toast.LENGTH_LONG).show();
-            }
+        if (isInstalled(GMS_PACKAGE)) {
+            uninstallGms();
         } else {
-            Toast.makeText(this, "Install GMS from Play Store", Toast.LENGTH_SHORT).show();
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + GMS_PACKAGE)));
-            } catch (Exception ex) {
-                Toast.makeText(this, "No Play Store", Toast.LENGTH_SHORT).show();
-            }
+            installGms();
+        }
+    }
+
+    private void uninstallGms() {
+        Toast.makeText(this, "Uninstalling GMS...", Toast.LENGTH_SHORT).show();
+        try {
+            Intent i = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + GMS_PACKAGE));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            return;
+        } catch (Exception ignored) {
+        }
+        // fallback: pm uninstall --user 0 (works when the app has shell/root rights)
+        try {
+            Process p = Runtime.getRuntime().exec(new String[]{"pm", "uninstall", "--user", "0", GMS_PACKAGE});
+            int code = p.waitFor();
+            Toast.makeText(this, code == 0 ? "GMS uninstalled" : "GMS uninstall failed (" + code + ")", Toast.LENGTH_LONG).show();
+        } catch (Exception ex) {
+            Toast.makeText(this, "GMS uninstall failed: " + ex.getMessage(), Toast.LENGTH_LONG).show();
+        }
+        loadPairipApps();
+    }
+
+    private void installGms() {
+        Toast.makeText(this, "Installing GMS...", Toast.LENGTH_SHORT).show();
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + GMS_PACKAGE)));
+            return;
+        } catch (Exception ignored) {
+        }
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://play.google.com/store/apps/details?id=" + GMS_PACKAGE)));
+        } catch (Exception ex) {
+            Toast.makeText(this, "No browser / Play Store: " + ex.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -181,9 +208,9 @@ public class MainActivity extends Activity {
             }
 
             // packages that have a dump folder but are not installed -> Install
-            File root = DUMP_ROOT;
-            File[] dirs = root.listFiles();
-            if (dirs != null) {
+            for (File root : new File[]{DUMP_ROOT, LEGACY_ROOT}) {
+                File[] dirs = root.listFiles();
+                if (dirs == null) continue;
                 for (File d : dirs) {
                     if (!d.isDirectory()) continue;
                     String pkg = d.getName();
@@ -228,11 +255,21 @@ public class MainActivity extends Activity {
     }
 
     private File findPatchedApk(String pkg) {
-        File dir = new File(DUMP_ROOT, pkg);
-        File[] files = dir.listFiles();
-        if (files == null) return null;
-        for (File f : files) {
-            if (f.getName().endsWith("_patched.apk")) return f;
+        for (File root : new File[]{DUMP_ROOT, LEGACY_ROOT}) {
+            File dir = new File(root, pkg);
+            File[] files = dir.listFiles();
+            if (files == null) continue;
+            for (File f : files) {
+                if (f.getName().endsWith("_patched.apk")) return f;
+            }
+        }
+        return null;
+    }
+
+    private File findDumpDir(String pkg) {
+        for (File root : new File[]{DUMP_ROOT, LEGACY_ROOT}) {
+            File dir = new File(root, pkg);
+            if (new File(dir, "pairip_dump.json").exists()) return dir;
         }
         return null;
     }

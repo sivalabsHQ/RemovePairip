@@ -106,6 +106,24 @@
             android:textSize="13sp"
             android:visibility="gone" />
 
+        
+
+        <TextView
+            android:id="@+id/btnDumpLib"
+            android:layout_width="wrap_content"
+            android:layout_height="42dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_pill_lavender"
+            android:clickable="true"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:text="Dump lib"
+            android:textColor="?attr/cText"
+            android:textSize="13sp" />
+
         <TextView
             android:id="@+id/btnViewReport"
             android:layout_width="wrap_content"

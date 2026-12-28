@@ -38,6 +38,8 @@ public class ReportsActivity extends Activity {
     static final File LEGACY_ROOT = new File(Environment.getExternalStorageDirectory(), "Pairip");
     private static final int REQ_DONOR = 3001;
     private static final int REQ_APKS = 3002;
+    private static final int REQ_INJECT = 3003;
+    private DumpItem pendingInjectItem;
     private DumpItem pendingApksItem;
     private View loadingOverlay;
     private TextView loadingTitleView;
@@ -391,6 +393,26 @@ public class ReportsActivity extends Activity {
         });
     }
 
+    /** picks the .apks and injects the PairipJNI dump lib into its base.apk. */
+    private void pickInject(DumpItem item) {
+        pendingInjectItem = item;
+        new AlertDialog.Builder(this)
+                .setTitle("Dump lib inject")
+                .setMessage("Select the original .apks / .xapk. Its base.apk gets"
+                        + " System.loadLibrary(\"PairipDumper\") in com.pairip.application.Application"
+                        + " + lib/<abi>/libPairipDumper.so for all 4 ABIs.\n\nInstall the result"
+                        + " with the signature check disabled (CorePatch / LSPosed), run the app,"
+                        + " then the dump lands in MT2/dictionary and is collected here.")
+                .setPositiveButton("Choose File", (d, w) -> {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    startActivityForResult(i, REQ_INJECT);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void pickApks(DumpItem item) {
         pendingApksItem = item;
         new AlertDialog.Builder(this)
@@ -418,6 +440,78 @@ public class ReportsActivity extends Activity {
             File out = new File(outDir, item.packageName + "_patched.apk");
             showLoading("Patching " + item.appName, "Preparing APKS...");
             runPatch(item, null, data.getData(), out, new File(item.jsonPath));
+            return;
+        }
+        if (requestCode == REQ_INJECT && resultCode == RESULT_OK && data != null
+                && data.getData() != null && pendingInjectItem != null) {
+            final DumpItem item = pendingInjectItem;
+            pendingInjectItem = null;
+            final Uri uri = data.getData();
+            showLoading("Dump lib inject", "Reading the bundle...");
+            executor.execute(() -> {
+                try {
+                    File cached = new File(getCacheDir(), "inject_in.zip");
+                    try (InputStream in = getContentResolver().openInputStream(uri);
+                         OutputStream os = new FileOutputStream(cached)) {
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while (in != null && (n = in.read(buf)) > 0) os.write(buf, 0, n);
+                    }
+                    File apk = cached;
+                    // a .apks/.xapk bundle -> use its base.apk
+                    try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(cached)) {
+                        java.util.zip.ZipEntry base = null;
+                        java.util.Enumeration<? extends java.util.zip.ZipEntry> en = z.entries();
+                        while (en.hasMoreElements()) {
+                            java.util.zip.ZipEntry e = en.nextElement();
+                            String n = e.getName();
+                            if (n.equals("base.apk") || (n.endsWith(".apk") && !n.contains("config."))) {
+                                base = e;
+                                break;
+                            }
+                        }
+                        if (base != null) {
+                            File b = new File(getCacheDir(), "inject_base.apk");
+                            try (InputStream in = z.getInputStream(base);
+                                 OutputStream os = new FileOutputStream(b)) {
+                                byte[] buf = new byte[65536];
+                                int n;
+                                while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                            }
+                            apk = b;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    File outDir = new File(DUMP_ROOT, item.packageName);
+                    outDir.mkdirs();
+                    File out = new File(outDir, item.packageName + "_dumplib.apk");
+                    final File res = DumpLibInject.inject(ReportsActivity.this, apk, out);
+                    mainHandler.post(() -> {
+                        hideLoading();
+                        if (res == null) {
+                            Toast.makeText(this, "Inject failed - com.pairip.application.Application"
+                                    + " not found in the picked file", Toast.LENGTH_LONG).show();
+                        } else {
+                            new AlertDialog.Builder(this)
+                                    .setTitle("Dump lib injected")
+                                    .setMessage(res.getAbsolutePath()
+                                            + "\n\n1) Install it with the signature check disabled"
+                                            + " (CorePatch / LSPosed)\n2) Open the app and let it run"
+                                            + " (the dump is written to MT2/dictionary)\n3) Come back,"
+                                            + " tap the row - the JSON is collected automatically.")
+                                    .setPositiveButton("Open Location",
+                                            (d2, w2) -> openLocation(res))
+                                    .setNegativeButton("Close", null)
+                                    .show();
+                        }
+                    });
+                } catch (Throwable t) {
+                    mainHandler.post(() -> {
+                        hideLoading();
+                        Toast.makeText(this, "Inject failed: " + t, Toast.LENGTH_LONG).show();
+                    });
+                }
+            });
             return;
         }
         if (requestCode != REQ_DONOR || resultCode != RESULT_OK || data == null || data.getData() == null) return;
@@ -500,6 +594,8 @@ public class ReportsActivity extends Activity {
             tvPath.setText("Json Path : " + item.jsonPath
                     + (entries >= 0 ? "\nEntries : " + entries : ""));
 
+            View btnDumpLib = convertView.findViewById(R.id.btnDumpLib);
+            if (btnDumpLib != null) btnDumpLib.setOnClickListener(v -> pickInject(item));
             btnDelete.setOnClickListener(v -> confirmDelete(item));
             btnEdit.setOnClickListener(v -> editJsonPath(item));
             btnPatch.setOnClickListener(v -> patch(item));

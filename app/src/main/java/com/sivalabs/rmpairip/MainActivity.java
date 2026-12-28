@@ -146,6 +146,7 @@ public class MainActivity extends Activity {
         btnTheme.setText(Theme.isLight(this) ? "Light Theme" : "Dark Theme");
         btnTheme.setOnClickListener(v -> Theme.toggle(this));
         findViewById(R.id.btnFile).setOnClickListener(v -> pickFile());
+        findViewById(R.id.btnSmali).setOnClickListener(v -> openSmaliHard());
 
         findViewById(R.id.btnGms).setOnClickListener(v -> toggleGms());
         findViewById(R.id.btnReports).setOnClickListener(v ->
@@ -231,6 +232,17 @@ public class MainActivity extends Activity {
 
     private void hideLoading() {
         if (loadingOverlay != null) loadingOverlay.setVisibility(View.GONE);
+    }
+
+    /** Opens the bundled Smali Hard (smalifox) analyzer/patcher UI. */
+    private void openSmaliHard() {
+        try {
+            Intent i = new Intent();
+            i.setClassName(this, "com.buddyapps.smalifox.MainActivity");
+            startActivity(i);
+        } catch (Throwable t) {
+            Toast.makeText(this, "Smali Hard failed: " + t, Toast.LENGTH_LONG).show();
+        }
     }
 
     private void pickFile() {

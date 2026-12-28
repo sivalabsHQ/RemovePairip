@@ -63,6 +63,7 @@ marker:
 | **Install GMS / Remove GMS** | BlackBox `GmsCore.installGApps` / `uninstallGApps` |
 | **Dumps** | Dumps screen (list, Change JSON Path, Patch APK, delete) |
 | **Pick File** | Pick `.apks`/`.apk` and install it on the phone |
+| **Smali** | Opens the bundled **Smali Hard** (smalifox) analyzer/patcher: APK signature analysis, smali/dex analysis, ELF `.so` analysis, manifest/dex/ELF patching, SigKiller injection (`classes7.dex`, `assets/sigkiller.dex`) |
 | **Dark Theme / Light Theme** | Theme switch (saved in prefs) |
 | **Install / Uninstall** (row) | BlackBox `installPackageAsUser` / `uninstallPackageAsUser` |
 | Row tap | Launch the app in the container (`stopPackage` + launch intent) |

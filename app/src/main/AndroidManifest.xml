@@ -194,7 +194,8 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
-        <activity
+        <activity     android:name="com.buddyapps.smalifox.MainActivity"     android:exported="false"     android:label="Smali Hard"     android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+<activity
             android:name=".MainActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">

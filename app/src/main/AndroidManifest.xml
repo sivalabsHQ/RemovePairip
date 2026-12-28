@@ -212,14 +212,7 @@
 
         
 
-        <receiver
-            android:name=".UninstallCleanupReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.PACKAGE_REMOVED" />
-                <data android:scheme="package" />
-            </intent-filter>
-        </receiver>
+        
 
         <provider
             android:name=".ApkProvider"

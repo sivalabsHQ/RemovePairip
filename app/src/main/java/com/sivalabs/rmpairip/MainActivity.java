@@ -212,6 +212,38 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** A single .apk is installed as is; an .apks/.apkm/.xapk bundle -> extract its base.apk first. */
+    private File apkForInstall(File cached) {
+        try {
+            PackageInfo pi = getPackageManager().getPackageArchiveInfo(cached.getAbsolutePath(), 0);
+            if (pi != null) return cached;
+        } catch (Throwable ignored) {
+        }
+        try (ZipFile zf = new ZipFile(cached)) {
+            ZipEntry base = null, first = null;
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry e = en.nextElement();
+                String n = e.getName();
+                if (!n.endsWith(".apk")) continue;
+                if (n.equals("base.apk")) { base = e; break; }
+                if (first == null) first = e;
+            }
+            ZipEntry pick = base != null ? base : first;
+            if (pick == null) return cached;
+            File out = new File(getCacheDir(), "install_base.apk");
+            try (InputStream in = zf.getInputStream(pick);
+                 OutputStream os = new FileOutputStream(out)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+            }
+            return out;
+        } catch (Throwable t) {
+            return cached;
+        }
+    }
+
     private void showFileDialog(final Uri uri, final String pkg, final String label) {
         pickedUri = uri;
         pickedPkg = pkg;
@@ -230,7 +262,9 @@ public class MainActivity extends Activity {
         Toast.makeText(this, "Installing in container...", Toast.LENGTH_SHORT).show();
         executor.execute(() -> {
             try {
-                InstallResult res = BlackBoxCore.get().installPackageAsUser(uri, 0);
+                File cached = copyToCache(uri);
+                File apk = apkForInstall(cached);
+                InstallResult res = BlackBoxCore.get().installPackageAsUser(apk, 0);
                 boolean ok = res != null && res.success;
                 String p = (pkg != null && !pkg.isEmpty()) ? pkg : (res != null ? res.packageName : null);
                 mainHandler.post(() -> Toast.makeText(this,

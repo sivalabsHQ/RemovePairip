@@ -30,6 +30,7 @@ public class RmApp extends BoxApplication {
         AppLog.log(this, "ABI: " + java.util.Arrays.toString(android.os.Build.SUPPORTED_ABIS)
                 + " process64=" + is64Bit());
         installCrashLogger();
+        JavaDump.install(this);
         ConnectivityFix.install();
         BroadcastFix.install();
         resetSharedUserConfOnce();

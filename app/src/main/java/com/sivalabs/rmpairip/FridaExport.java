@@ -75,8 +75,8 @@ public final class FridaExport {
         }
     }
 
-    /** scans the installed app's dex files (base + splits) for the PairIP junk classes. */
-    public static int junkClasses(Context ctx, String pkg, File outFile) {
+    /** junk class names of the installed app (base + split dex files). */
+    public static TreeSet<String> junkNames(Context ctx, String pkg) {
         TreeSet<String> out = new TreeSet<>();
         try {
             PackageManager pm = ctx.getPackageManager();
@@ -104,12 +104,22 @@ public final class FridaExport {
                 } catch (Throwable ignored) {
                 }
             }
+        } catch (Throwable t) {
+            AppLog.log(ctx, "junk class scan failed: " + t);
+        }
+        return out;
+    }
+
+    /** scans the installed app's dex files (base + splits) for the PairIP junk classes. */
+    public static int junkClasses(Context ctx, String pkg, File outFile) {
+        TreeSet<String> out = junkNames(ctx, pkg);
+        try {
             try (OutputStream os = new FileOutputStream(outFile)) {
                 for (String s : out) os.write((s + "\n").getBytes("UTF-8"));
             }
             return out.size();
         } catch (Throwable t) {
-            AppLog.log(ctx, "junk class scan failed: " + t);
+            AppLog.log(ctx, "junk class write failed: " + t);
             return 0;
         }
     }

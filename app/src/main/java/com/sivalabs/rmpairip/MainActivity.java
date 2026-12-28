@@ -1082,8 +1082,22 @@ public class MainActivity extends Activity {
                 }
                 mainHandler.post(() -> updateLoading(40, "Capturing PairIP dump..."));
                 if (!RmApp.is64Bit()) {
-                    // the dump hook is native (arm64 only) - no point running 5 empty rounds
+                    // 32-bit: no native dump hook - the Java side dump (JavaDump) writes the JSON
+                    // right after the virtual Application is created
+                    try {
+                        Thread.sleep(12000);
+                    } catch (InterruptedException ignored) {
+                    }
+                    try {
+                        BlackBoxCore.get().stopPackage(pkg, 0);
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        Thread.sleep(2000);
+                    } catch (InterruptedException ignored) {
+                    }
                     final int entries = dumpEntries(pkg);
+                    log("32-bit java dump: entries=" + entries);
                     mainHandler.post(() -> {
                         hideLoading();
                         if (entries > 0) {

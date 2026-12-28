@@ -166,18 +166,20 @@ public class MainActivity extends Activity {
         mainHandler.postDelayed(() -> executor.execute(() -> {
             StringBuilder sb = new StringBuilder();
             try {
-                Process proc = new ProcessBuilder("logcat", "-d", "-t", "500")
+                Process proc = new ProcessBuilder("logcat", "-d", "-t", "2000")
                         .redirectErrorStream(true).start();
                 BufferedReader r = new BufferedReader(new InputStreamReader(proc.getInputStream()));
                 String line;
                 while ((line = r.readLine()) != null) {
                     String low = line.toLowerCase();
-                    if (low.contains("blackbox") || low.contains("makeapplication")
+                    if (low.contains("rmpairip") || low.contains("blackbox") || low.contains("makeapplication")
                             || low.contains("proxyactivity") || low.contains("bactivitythread")
                             || low.contains("androidruntime") || low.contains("pairip")
-                            || low.contains("bpackagemanager") || low.contains("bprocessmanager")) {
+                            || low.contains("bpackagemanager") || low.contains("bprocessmanager")
+                            || low.contains("exception") || low.contains("unsatisfiedlink")
+                            || low.contains("classnotfound") || low.contains("resources$notfound")) {
                         sb.append(line).append('\n');
-                        if (sb.length() > 6000) break;
+                        if (sb.length() > 12000) break;
                     }
                 }
                 proc.destroy();
@@ -185,11 +187,32 @@ public class MainActivity extends Activity {
                 sb.append("logcat failed: ").append(t);
             }
             final String text = sb.length() == 0 ? "No matching log lines" : sb.toString();
-            mainHandler.post(() -> new android.app.AlertDialog.Builder(this)
-                    .setTitle("Container log")
-                    .setMessage(text)
-                    .setPositiveButton("Close", null)
-                    .show());
+            mainHandler.post(() -> {
+                android.widget.TextView tv = new android.widget.TextView(this);
+                tv.setText(text);
+                tv.setTextSize(11);
+                tv.setTextIsSelectable(true);
+                tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+                int pad = (int) (16 * getResources().getDisplayMetrics().density);
+                tv.setPadding(pad, pad, pad, pad);
+                android.widget.ScrollView sv = new android.widget.ScrollView(this);
+                sv.addView(tv);
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("Container log")
+                        .setView(sv)
+                        .setPositiveButton("Close", null)
+                        .setNeutralButton("Copy", (d, w) -> {
+                            try {
+                                android.content.ClipboardManager cm =
+                                        (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                                cm.setPrimaryClip(android.content.ClipData.newPlainText("container log", text));
+                                Toast.makeText(this, "Log copied", Toast.LENGTH_SHORT).show();
+                            } catch (Throwable t) {
+                                Toast.makeText(this, "Copy failed: " + t, Toast.LENGTH_LONG).show();
+                            }
+                        })
+                        .show();
+            });
         }), delayMs);
     }
 
@@ -417,7 +440,7 @@ public class MainActivity extends Activity {
                         Toast.makeText(this, "Launched " + p + " - checking container log...",
                                 Toast.LENGTH_LONG).show();
                     });
-                    showContainerLog(3000);
+                    showContainerLog(5000);
                 } else {
                     mainHandler.post(() -> {
                         hideLoading();

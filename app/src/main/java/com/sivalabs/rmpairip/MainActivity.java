@@ -784,7 +784,7 @@ public class MainActivity extends Activity {
                 boolean isUpdatedSystem = (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0;
                 if (isSystem && !isUpdatedSystem) continue;
 
-                boolean pairip = isPairipApp(pm, ai);
+                if (!isPairipApp(pm, ai)) continue;
 
                 CharSequence label = pm.getApplicationLabel(ai);
                 String name = label != null ? label.toString() : pkg;
@@ -792,7 +792,7 @@ public class MainActivity extends Activity {
                 boolean hasPatch = findPatchedApk(pkg) != null;
                 boolean vInstalled = false;
                 try { vInstalled = BlackBoxCore.get().isInstalled(pkg, 0); } catch (Throwable ignored) {}
-                loaded.add(new AppRow(name, pkg, icon, true, vInstalled, hasPatch, pairip));
+                loaded.add(new AppRow(name, pkg, icon, true, vInstalled, hasPatch));
             }
 
             // packages that have a dump folder but are not installed -> Install
@@ -810,10 +810,7 @@ public class MainActivity extends Activity {
                 }
             }
 
-            Collections.sort(loaded, (a, b) -> {
-                if (a.pairip != b.pairip) return a.pairip ? -1 : 1;
-                return a.appName.compareToIgnoreCase(b.appName);
-            });
+            Collections.sort(loaded, (a, b) -> a.appName.compareToIgnoreCase(b.appName));
 
             mainHandler.post(() -> {
                 progressBar.setVisibility(View.GONE);
@@ -821,7 +818,7 @@ public class MainActivity extends Activity {
                 rows.addAll(loaded);
                 tvEmpty.setVisibility(rows.isEmpty() ? View.VISIBLE : View.GONE);
                 if (rows.isEmpty()) {
-                    tvEmpty.setText("No apps found on your phone.");
+                    tvEmpty.setText("No PairIP apps found on your phone.");
                 }
                 updateGmsLabel();
                 adapter.notifyDataSetChanged();
@@ -937,7 +934,7 @@ public class MainActivity extends Activity {
 
             AppRow row = rows.get(position);
             vh.tvAppName.setText(row.appName);
-            vh.tvPackageName.setText(row.pairip ? row.packageName + "  ·  PairIP" : row.packageName);
+            vh.tvPackageName.setText(row.packageName);
             if (row.icon != null) vh.imgAppIcon.setImageDrawable(row.icon);
 
             if (row.vInstalled) {

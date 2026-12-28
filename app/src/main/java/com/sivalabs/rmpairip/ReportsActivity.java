@@ -258,7 +258,15 @@ public class ReportsActivity extends Activity {
         });
     }
 
-    private void showResultDialog(File file) {
+    private void showResultDialog(final File file) {
+        executor.execute(() -> {
+            int left = DexScan.countVmRunnerInvokes(file.getAbsolutePath());
+            AppLog.log(this, "patch result " + file.getName() + " vmrunnerLeft=" + left);
+            mainHandler.post(() -> showResultDialogUi(file, left));
+        });
+    }
+
+    private void showResultDialogUi(final File file, final int vmRunnerLeft) {
         mainHandler.post(() -> {
             View v = LayoutInflater.from(this).inflate(R.layout.dialog_result, null);
             TextView tvPath = v.findViewById(R.id.tvResultPath);
@@ -266,7 +274,12 @@ public class ReportsActivity extends Activity {
             TextView tvNote = v.findViewById(R.id.tvResultNote);
             if (tvNote != null) {
                 tvNote.setText("Unsigned APK - sign it before installing (e.g. apksigner / MT Manager)"
-                        + "\nTap Open Location to open the folder in the file manager");
+                        + "\nTap Open Location to open the folder in the file manager"
+                        + (vmRunnerLeft > 0
+                        ? "\n\nPairIP: " + vmRunnerLeft + " VMRunner call(s) left un-restored"
+                        + " - the dump JSON was incomplete, the app may not open."
+                        + "\nRun the auto dump (row tap) again, then patch again."
+                        : "\n\nPairIP: no VMRunner calls left - patch complete"));
             }
             TextView btnOpen = v.findViewById(R.id.btnResultOpen);
             TextView btnClose = v.findViewById(R.id.btnResultClose);

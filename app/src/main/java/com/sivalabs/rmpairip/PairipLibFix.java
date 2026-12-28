@@ -83,7 +83,8 @@ public final class PairipLibFix {
     public static byte[] neutralize(byte[] so) {
         try {
             if ((so[0] & 0xFF) != 0x7F || so[1] != 'E' || so[2] != 'L' || so[3] != 'F') return so;
-            if (so[4] != 2) return so; // only ELF64
+            if (so[4] == 1) return neutralize32(so); // armeabi-v7a
+            if (so[4] != 2) return so; // ELF64 only from here
             long phoff = u64(so, 0x20);
             int phentsize = u16(so, 0x36);
             int phnum = u16(so, 0x38);
@@ -132,6 +133,93 @@ public final class PairipLibFix {
         } catch (Throwable ignored) {
         }
         return so;
+    }
+
+    private static int vaddrToOff32(byte[] b, long vaddr) {
+        try {
+            long phoff = u32(b, 0x1C);
+            int phentsize = u16(b, 0x2A);
+            int phnum = u16(b, 0x2C);
+            for (int i = 0; i < phnum; i++) {
+                int o = (int) (phoff + (long) i * phentsize);
+                if (u32(b, o) != 1) continue; // PT_LOAD
+                long pvaddr = u32(b, o + 8);
+                long poff = u32(b, o + 4);
+                long pfilesz = u32(b, o + 16);
+                if (vaddr >= pvaddr && vaddr < pvaddr + pfilesz) return (int) (poff + (vaddr - pvaddr));
+            }
+        } catch (Throwable ignored) {
+        }
+        return -1;
+    }
+
+    /** ELF32 (armeabi-v7a) variant: same two patches, ARM or Thumb JNI_OnLoad. */
+    private static byte[] neutralize32(byte[] so) {
+        try {
+            long phoff = u32(so, 0x1C);
+            int phentsize = u16(so, 0x2A);
+            int phnum = u16(so, 0x2C);
+            long dynOff = -1, dynSize = 0;
+            for (int i = 0; i < phnum; i++) {
+                int o = (int) (phoff + (long) i * phentsize);
+                if (u32(so, o) == 2) { // PT_DYNAMIC
+                    dynOff = u32(so, o + 4);
+                    dynSize = u32(so, o + 16);
+                    break;
+                }
+            }
+            if (dynOff < 0) return so;
+            long symtab = -1, strtab = -1, strsz = 0;
+            for (long p = dynOff; p < dynOff + dynSize; p += 8) {
+                int tag = u32(so, (int) p);
+                long val = u32(so, (int) p + 4) & 0xFFFFFFFFL;
+                if (tag == 0) break;
+                if (tag == 0x1b) put32(so, (int) p + 4, 0);   // DT_INIT_ARRAYSZ = 0
+                else if (tag == 6) symtab = val;
+                else if (tag == 5) strtab = val;
+                else if (tag == 10) strsz = val;
+            }
+            if (symtab < 0 || strtab < 0) return so;
+            int symOff = vaddrToOff32(so, symtab);
+            int strOff = vaddrToOff32(so, strtab);
+            if (symOff < 0 || strOff < 0) return so;
+            for (int p = symOff; p < strOff - 16; p += 16) {
+                int stName = u32(so, p);
+                if (stName <= 0 || stName >= strsz) continue;
+                StringBuilder nm = new StringBuilder();
+                for (int i = strOff + stName; i < strOff + strsz && so[i] != 0; i++) {
+                    nm.append((char) (so[i] & 0xFF));
+                }
+                if ("JNI_OnLoad".equals(nm.toString())) {
+                    long v = u32(so, p + 4) & 0xFFFFFFFFL;
+                    boolean thumb = (v & 1) == 1;
+                    int off = vaddrToOff32(so, thumb ? v - 1 : v);
+                    if (off > 0) {
+                        if (thumb) {
+                            // movw r0,#6 ; movt r0,#1 ; bx lr   (T32)
+                            put16(so, off, 0xF240);
+                            put16(so, off + 2, 0x0006);
+                            put16(so, off + 4, 0xF2C0);
+                            put16(so, off + 6, 0x0001);
+                            put16(so, off + 8, 0x4770);
+                        } else {
+                            // movw r0,#6 ; movt r0,#1 ; bx lr   (A32)
+                            put32(so, off, 0xE3000006);
+                            put32(so, off + 4, 0xE3400001);
+                            put32(so, off + 8, 0xE12FFF1E);
+                        }
+                    }
+                    break;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return so;
+    }
+
+    private static void put16(byte[] b, int o, int v) {
+        b[o] = (byte) v;
+        b[o + 1] = (byte) (v >> 8);
     }
 
     private static byte[] readAll(InputStream in) throws Exception {

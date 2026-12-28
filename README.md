@@ -189,3 +189,30 @@ PairIP dump hook depends on the 32-bit lib; the Smali Hard screen (pure Java) al
 
 `lite/AndroidManifest.xml` is an optional Smali-only manifest (no native lib at all) used for a
 standalone 32-bit/any-ABI Smali build.
+
+## Post-patch pipeline (runs automatically after PairipPatcher)
+
+After `PairipPatcher.convertApksToApk(...)` finishes, `ReportsActivity.onDone` runs three
+fixes on the patched APK before showing the result dialog:
+
+1. **`PairipLibFix.restore`** - the patcher removes `libpairipcore.so`; some apps still need it
+   (`libhermes.so` / `libreactnative.so` have `DT_NEEDED: libpairipcore.so`, and React Native's
+   `SoLoader` loads it in `Application.onCreate` -> `SoLoaderDSONotFoundError`). The lib is read
+   back from the installed app's `sourceDir` + `splitSourceDirs` (the lib sits in
+   `split_config.arm64_v8a.apk`) or from the picked `.apks` bundle.
+2. **`PairipLibFix.neutralize`** - the original lib runs anti-tamper code from its 7
+   `init_array` constructors and `JNI_OnLoad` (SIGSEGV on a re-signed APK). The ELF is patched:
+   `DT_INIT_ARRAYSZ = 0` and `JNI_OnLoad` is rewritten to `movz w0,#1,lsl 16; movk w0,#6; ret`
+   (returns `JNI_VERSION_1_6` at once). Its exports (`ExecuteProgram`) stay so the app libs still
+   resolve them.
+3. **`VmRunnerStub.stub`** - methods that still call `com.pairip.VMRunner.invoke` (their class
+   was not in the dump JSON) get their body replaced with a default return for the return type
+   (void -> return-void, int/boolean -> 0, object -> null, wide -> 0L). Uses the bundled dexlib2
+   (`org.jf.dexlib2.immutable.*` in `classes3.dex`) - sjshb57 Pairip-Patches style.
+
+`DexScan.countVmRunnerInvokes(apk)` then counts the remaining `VMRunner.invoke` call sites and
+the result dialog shows "PairIP: N VMRunner call(s) left un-restored" (0 = complete).
+
+Also: `UninstallCleanupReceiver` was removed - nothing in the app deletes `pairip_dump.json`
+or the patched APK anymore (the Dumps trash button only hides the row, legacy migration copies
+instead of moving).

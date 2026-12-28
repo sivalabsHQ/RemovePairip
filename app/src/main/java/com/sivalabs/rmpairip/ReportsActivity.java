@@ -351,6 +351,10 @@ public class ReportsActivity extends Activity {
                                     VmRunnerStub.stub(ReportsActivity.this, file);
                                 } catch (Throwable ignored) {
                                 }
+                                try {
+                                    ManifestCleanup.clean(ReportsActivity.this, file);
+                                } catch (Throwable ignored) {
+                                }
                                 hideLoading();
                                 loadDumps();
                                 showResultDialog(file);

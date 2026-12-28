@@ -97,6 +97,67 @@ public final class ManifestCleanup {
         return false;
     }
 
+    /** true when the manifest declares android.permission.INTERNET (UTF-8 or UTF-16 pool). */
+    public static boolean hasInternetPermission(File apk) {
+        try (ZipFile z = new ZipFile(apk)) {
+            ZipEntry e = z.getEntry("AndroidManifest.xml");
+            if (e == null) return false;
+            byte[] b = readAll(z.getInputStream(e));
+            String s8 = new String(b, "ISO-8859-1");
+            if (s8.contains("android.permission.INTERNET")) return true;
+            return new String(b, "UTF-16LE").contains("android.permission.INTERNET");
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * Some patched apps crash with "Purchases requires INTERNET permission." (RevenueCat) when the
+     * manifest lost the INTERNET permission - add it back.
+     */
+    public static boolean ensureInternet(Context ctx, File apk) {
+        try {
+            if (hasInternetPermission(apk)) return false;
+            File dir = new File(ctx.getCacheDir(), "perm_fix");
+            deleteTree(dir);
+            if (!dir.mkdirs() && !dir.exists()) return false;
+            File in = new File(dir, "base.apk");
+            try (InputStream is = new FileInputStream(apk); OutputStream os = new FileOutputStream(in)) {
+                byte[] buf = new byte[65536];
+                int r;
+                while ((r = is.read(buf)) > 0) os.write(buf, 0, r);
+            }
+            com.reandroid.apk.ApkBundle bundle = new com.reandroid.apk.ApkBundle();
+            bundle.loadApkDirectory(dir);
+            com.reandroid.apk.ApkModule module = bundle.mergeModules();
+            if (module == null) return false;
+            com.reandroid.arsc.chunk.xml.AndroidManifestBlock manifest = module.getAndroidManifest();
+            if (manifest == null) return false;
+            manifest.addUsesPermission("android.permission.INTERNET");
+            File out = new File(dir, "out.apk");
+            module.writeApk(out);
+            try {
+                module.close();
+            } catch (Throwable ignored) {
+            }
+            if (out.exists() && out.length() > 0) {
+                try (InputStream is = new FileInputStream(out);
+                     OutputStream os = new FileOutputStream(apk)) {
+                    byte[] buf = new byte[65536];
+                    int r;
+                    while ((r = is.read(buf)) > 0) os.write(buf, 0, r);
+                }
+                AppLog.log(ctx, "permission fix: added android.permission.INTERNET");
+                deleteTree(dir);
+                return true;
+            }
+            deleteTree(dir);
+        } catch (Throwable t) {
+            AppLog.log(ctx, "permission fix failed: " + t);
+        }
+        return false;
+    }
+
     private static void deleteTree(File f) {
         if (f == null || !f.exists()) return;
         File[] c = f.listFiles();

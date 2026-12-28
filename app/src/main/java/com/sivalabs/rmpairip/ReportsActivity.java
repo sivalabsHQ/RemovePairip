@@ -355,6 +355,10 @@ public class ReportsActivity extends Activity {
                                     ManifestCleanup.clean(ReportsActivity.this, file);
                                 } catch (Throwable ignored) {
                                 }
+                                try {
+                                    ManifestCleanup.ensureInternet(ReportsActivity.this, file);
+                                } catch (Throwable ignored) {
+                                }
                                 hideLoading();
                                 loadDumps();
                                 showResultDialog(file);

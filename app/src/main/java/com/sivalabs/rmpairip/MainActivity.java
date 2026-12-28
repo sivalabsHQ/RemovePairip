@@ -155,7 +155,6 @@ public class MainActivity extends Activity {
         findViewById(R.id.btnSmali).setOnClickListener(v -> openSmaliHard());
         findViewById(R.id.btnMerge).setOnClickListener(v -> pickMergeFile());
         findViewById(R.id.btnLog).setOnClickListener(v -> showAppLog());
-        findViewById(R.id.btnFrida).setOnClickListener(v -> showFridaDialog());
 
 
         findViewById(R.id.btnReports).setOnClickListener(v ->
@@ -1088,7 +1087,7 @@ public class MainActivity extends Activity {
                     try {
                         // cache the junk class list here (the scan can fail inside the virtual
                         // process where BlackBox hooks the PackageManager)
-                        java.util.TreeSet<String> jn = FridaExport.junkNames(this, pkg);
+                        java.util.TreeSet<String> jn = JunkClasses.junkNames(this, pkg);
                         if (!jn.isEmpty()) {
                             File jd = new File(new File(DUMP_ROOT, pkg), "junk_classes.txt");
                             jd.getParentFile().mkdirs();
@@ -1203,43 +1202,6 @@ public class MainActivity extends Activity {
         return legacy;
     }
 
-    /**
-     * Phone-only Frida capture: writes capture_pairip.py + junk_classes_<pkg>.txt for every
-     * PairIP VM app to /storage/emulated/0/sivalabs/frida/ and shows the Termux command.
-     */
-    private void exportFridaFiles() {
-        executor.execute(() -> {
-            StringBuilder cmds = new StringBuilder();
-            int done = 0;
-            for (AppRow r : rows) {
-                if (r.kind != 2) continue;
-                String res = FridaExport.export(MainActivity.this, r.packageName);
-                int i = res.indexOf("Termux:");
-                if (i >= 0) {
-                    cmds.append("\n\n# ").append(r.packageName).append("\n").append(res.substring(i + 7));
-                    done++;
-                }
-            }
-            final String text = done == 0
-                    ? "No PairIP VM app found to export."
-                    : "Files in /storage/emulated/0/sivalabs/frida/" + cmds;
-            mainHandler.post(() -> new android.app.AlertDialog.Builder(this)
-                    .setTitle("Frida files exported")
-                    .setMessage(text)
-                    .setPositiveButton("Copy", (d, w) -> {
-                        try {
-                            android.content.ClipboardManager cm = (android.content.ClipboardManager)
-                                    getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-                            cm.setPrimaryClip(android.content.ClipData.newPlainText("frida", text));
-                            Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
-                        } catch (Throwable ignored) {
-                        }
-                    })
-                    .setNegativeButton("OK", null)
-                    .show());
-        });
-    }
-
     /** root checker: shows "Root: rooted / not rooted" under the title. */
     private void refreshRootStatus() {
         executor.execute(() -> {
@@ -1248,32 +1210,11 @@ public class MainActivity extends Activity {
             mainHandler.post(() -> {
                 TextView tv = findViewById(R.id.tvRootStatus);
                 if (tv == null) return;
-                tv.setText(rooted ? "Root: rooted" : "Root: not rooted (Frida needs root)");
+                tv.setText(rooted ? "Root: rooted" : "Root: not rooted");
                 tv.setTextColor(Theme.color(MainActivity.this,
                         rooted ? R.attr.cGreen : R.attr.cRed));
             });
         });
-    }
-
-    /** Frida capture setup (rooted phone): start/stop the bundled frida-server + PC command. */
-    private void showFridaDialog() {
-        final String msg = FridaSetup.status()
-                + "\n\nStart: pushes frida-server (arm, 16.x) to /data/local/tmp/fs32 and runs it on"
-                + " 127.0.0.1:" + FridaSetup.PORT + " (non-default name/port - PairIP scans for the"
-                + " standard ones).\n\nOn the PC:\n" + FridaSetup.pcCommand("<package>");
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("Frida capture (root)")
-                .setMessage(msg)
-                .setPositiveButton("Start", (d, w) -> executor.execute(() -> {
-                    final String r = FridaSetup.start(MainActivity.this);
-                    mainHandler.post(() -> Toast.makeText(MainActivity.this, r, Toast.LENGTH_LONG).show());
-                }))
-                .setNegativeButton("Stop", (d, w) -> executor.execute(() -> {
-                    final String r = FridaSetup.stop(MainActivity.this);
-                    mainHandler.post(() -> Toast.makeText(MainActivity.this, r, Toast.LENGTH_SHORT).show());
-                }))
-                .setNeutralButton("Export files", (d, w) -> exportFridaFiles())
-                .show();
     }
 
     /**
@@ -1432,7 +1373,7 @@ public class MainActivity extends Activity {
                 getSharedPreferences("rootneed", MODE_PRIVATE).edit()
                         .putBoolean(pkg, true).apply();
                 msg = "Dump failed (entries 0): this app's PairIP anti-tamper kills the container."
-                        + " Root phone needed (Frida capture) - container dump cannot do it.";
+                        + " Root phone needed - container dump cannot do it.";
                 log("dump failed for " + pkg + ": root phone needed (container anti-tamper)");
             } else {
                 getSharedPreferences("rootneed", MODE_PRIVATE).edit()
@@ -1444,8 +1385,8 @@ public class MainActivity extends Activity {
                         .setTitle("Root phone needed")
                         .setMessage(pkg + "\n\nThe app's PairIP anti-tamper kills the container"
                                 + " before its VM starts, so no dump can be captured here.\n\n"
-                                + "A rooted phone with a Frida capture (the RePairip method) is needed"
-                                + " for this app. The row is marked \"root phone needed\".")
+                                + "A rooted phone is needed for this app. The row is marked"
+                                + " \"root phone needed\".")
                         .setPositiveButton("OK", null)
                         .show();
             }

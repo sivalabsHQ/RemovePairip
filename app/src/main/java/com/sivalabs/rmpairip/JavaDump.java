@@ -77,7 +77,7 @@ public final class JavaDump {
             }
         } catch (Throwable ignored) {
         }
-        if (out.isEmpty()) out = FridaExport.junkNames(ctx, pkg);
+        if (out.isEmpty()) out = JunkClasses.junkNames(ctx, pkg);
         return out;
     }
 

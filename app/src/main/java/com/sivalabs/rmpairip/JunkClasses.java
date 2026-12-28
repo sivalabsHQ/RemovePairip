@@ -3,7 +3,6 @@ package com.sivalabs.rmpairip;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
-import android.os.Environment;
 
 import org.jf.dexlib2.Opcodes;
 import org.jf.dexlib2.dexbacked.DexBackedDexFile;
@@ -22,29 +21,13 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * On-device Frida capture support (no PC): writes the capture script + the junk class list of an
- * installed PairIP app to /storage/emulated/0/sivalabs/frida/. Run it in Termux:
- *   pip install frida==16.7.19
- *   python capture_pairip.py -H 127.0.0.1:27043 -p <pkg> -c junk_classes_<pkg>.txt -o pairip.json
+ * PairIP junk class discovery (RePairip rule): a public class with no methods, superclass Object
+ * and only static String / java.lang.reflect.Method fields. The names are read from the installed
+ * app's dex files (base + splits).
  */
-public final class FridaExport {
+public final class JunkClasses {
 
-    private FridaExport() {}
-
-    public static File outDir() {
-        File d = new File(Environment.getExternalStorageDirectory(), "sivalabs/frida");
-        d.mkdirs();
-        return d;
-    }
-
-    private static void copyAsset(Context ctx, String asset, File dst) throws Exception {
-        try (InputStream in = ctx.getAssets().open(asset);
-             OutputStream os = new FileOutputStream(dst)) {
-            byte[] buf = new byte[65536];
-            int r;
-            while ((r = in.read(buf)) > 0) os.write(buf, 0, r);
-        }
-    }
+    private JunkClasses() {}
 
     /** junk classes: no methods, public, superclass Object, all static fields String/Method. */
     private static void scanDex(byte[] dexBytes, TreeSet<String> out) {
@@ -110,7 +93,7 @@ public final class FridaExport {
         return out;
     }
 
-    /** scans the installed app's dex files (base + splits) for the PairIP junk classes. */
+    /** writes the junk class names of an installed app to a text file. */
     public static int junkClasses(Context ctx, String pkg, File outFile) {
         TreeSet<String> out = junkNames(ctx, pkg);
         try {
@@ -121,31 +104,6 @@ public final class FridaExport {
         } catch (Throwable t) {
             AppLog.log(ctx, "junk class write failed: " + t);
             return 0;
-        }
-    }
-
-    /** writes capture_pairip.py + junk_classes_<pkg>.txt for one package. */
-    public static String export(Context ctx, String pkg) {
-        try {
-            File dir = outDir();
-            File script = new File(dir, "capture_pairip.py");
-            copyAsset(ctx, "capture_pairip.py", script);
-            File bypass = new File(dir, "pairip_bypass.js");
-            copyAsset(ctx, "pairip_bypass.js", bypass);
-            File junk = new File(dir, "junk_classes_" + pkg + ".txt");
-            int n = junkClasses(ctx, pkg, junk);
-            AppLog.log(ctx, "frida export " + pkg + ": junk classes " + n);
-            return "Written:\n" + script.getAbsolutePath() + "\n" + bypass.getAbsolutePath()
-                    + "\n" + junk.getAbsolutePath() + " (" + n + " classes)"
-                    + "\n\nTermux:\npip install frida==16.7.19\ncd " + dir.getAbsolutePath()
-                    + "\n# 1) app-ah open panni load aaga vidu, apparam bypass attach (spawn pannaadha):"
-                    + "\nfrida -H 127.0.0.1:" + FridaSetup.PORT + " -F " + pkg
-                    + " -l pairip_bypass.js"
-                    + "\n# 2) innoru terminal-la capture:"
-                    + "\npython capture_pairip.py -H 127.0.0.1:" + FridaSetup.PORT + " -p " + pkg
-                    + " -c " + junk.getName() + " -o pairip.json";
-        } catch (Throwable t) {
-            return "export failed: " + t;
         }
     }
 }

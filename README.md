@@ -221,6 +221,7 @@ new error shows up.
 | Folder dialog: many apps missing (MT Manager) | only 2 intent queries were used | queries for dir URI, `OPEN_DOCUMENT_TREE`, `resource/folder`, `GET_CONTENT` + dedupe |
 | "All apps" list caused errors | - | removed; only handler apps are listed |
 | `Downloads/SmaliHard` report file appears | smalifox `MainActivity` (`saveReportToDownloads`) was still in `classes7.dex` | stripped 76 MainActivity* classes from the dex + manifest entry |
+| `Download/com.sivalabs.rmpairip_logcat.txt` appears on every start | BlackBox `BlackBoxCore.startLogcat()` runs `logcat -f <Download>/<pkg>_logcat.txt` at init | `classes2.dex` patched: `BlackBoxCore.startLogcat()` body = `return-void` (our own log is `sivalabs/pairip/rmpairip.log`) |
 | Version badge shown in the Smali header | - | removed |
 | Location permission dialog on start | added only for the cumta run | removed (`LocationFix` + `requestLocationPermission` deleted) |
 | 32-bit: GMS/container not verified | 32-bit native lib is NewBlackbox's (no `init_seccomp`) | the call sits in a catch-all in `BActivityThread`; Smali screen is pure Java and always works |

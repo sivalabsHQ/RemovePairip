@@ -39,8 +39,10 @@ public class ReportsActivity extends Activity {
     private static final int REQ_DONOR = 3001;
     private static final int REQ_APKS = 3002;
     private DumpItem pendingApksItem;
-    private AlertDialog loadingDialog;
+    private View loadingOverlay;
+    private TextView loadingTitleView;
     private TextView loadingMsgView;
+    private TextView loadingPercentView;
     private ProgressBar loadingBar;
 
     static final class DumpItem {
@@ -68,6 +70,12 @@ public class ReportsActivity extends Activity {
         Theme.apply(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_reports);
+
+        loadingOverlay = findViewById(R.id.loadingOverlay);
+        loadingTitleView = findViewById(R.id.tvLoadTitle);
+        loadingMsgView = findViewById(R.id.tvLoadMsg);
+        loadingPercentView = findViewById(R.id.tvLoadPercent);
+        loadingBar = findViewById(R.id.loadingBar);
 
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
         emptyContainer = findViewById(R.id.emptyContainer);
@@ -225,47 +233,27 @@ public class ReportsActivity extends Activity {
 
     private void showLoading(String title, String msg) {
         mainHandler.post(() -> {
-            if (loadingDialog != null && loadingDialog.isShowing()) {
-                if (loadingMsgView != null) loadingMsgView.setText(msg);
-                return;
-            }
-            View v = LayoutInflater.from(this).inflate(R.layout.dialog_loading, null);
-            TextView tvTitle = v.findViewById(R.id.tvLoadingTitle);
-            loadingMsgView = v.findViewById(R.id.tvLoadingMsg);
-            loadingBar = v.findViewById(R.id.loadingBar);
-            tvTitle.setText(title);
-            loadingMsgView.setText(msg);
-            loadingDialog = new AlertDialog.Builder(this)
-                    .setView(v)
-                    .setCancelable(false)
-                    .create();
-            try {
-                if (loadingDialog.getWindow() != null) {
-                    loadingDialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-                }
-            } catch (Throwable ignored) {
-            }
-            loadingDialog.show();
+            if (loadingOverlay == null) return;
+            if (loadingTitleView != null) loadingTitleView.setText(title);
+            if (loadingMsgView != null) loadingMsgView.setText(msg);
+            if (loadingBar != null) loadingBar.setProgress(0);
+            if (loadingPercentView != null) loadingPercentView.setText("0%");
+            loadingOverlay.setVisibility(View.VISIBLE);
         });
     }
 
     private void updateLoading(int percent, String msg) {
         mainHandler.post(() -> {
-            if (loadingDialog == null || !loadingDialog.isShowing()) return;
-            if (loadingMsgView != null) loadingMsgView.setText(msg + " (" + percent + "%)");
+            if (loadingOverlay == null || loadingOverlay.getVisibility() != View.VISIBLE) return;
+            if (loadingMsgView != null) loadingMsgView.setText(msg);
             if (loadingBar != null) loadingBar.setProgress(percent);
+            if (loadingPercentView != null) loadingPercentView.setText(percent + "%");
         });
     }
 
     private void hideLoading() {
         mainHandler.post(() -> {
-            try {
-                if (loadingDialog != null && loadingDialog.isShowing()) loadingDialog.dismiss();
-            } catch (Throwable ignored) {
-            }
-            loadingDialog = null;
-            loadingMsgView = null;
-            loadingBar = null;
+            if (loadingOverlay != null) loadingOverlay.setVisibility(View.GONE);
         });
     }
 

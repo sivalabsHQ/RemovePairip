@@ -78,6 +78,11 @@ public class MainActivity extends Activity {
     private final List<AppRow> rows = new ArrayList<>();
 
     private ProgressBar progressBar;
+    private View loadingOverlay;
+    private TextView loadingTitleView;
+    private TextView loadingMsgView;
+    private TextView loadingPercentView;
+    private ProgressBar loadingBar;
     private TextView tvEmpty;
     private TextView tvGmsLabel;
     private TextView tvReportsLabel;
@@ -90,6 +95,11 @@ public class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
 
         progressBar = findViewById(R.id.progressBar);
+        loadingOverlay = findViewById(R.id.loadingOverlay);
+        loadingTitleView = findViewById(R.id.tvLoadTitle);
+        loadingMsgView = findViewById(R.id.tvLoadMsg);
+        loadingPercentView = findViewById(R.id.tvLoadPercent);
+        loadingBar = findViewById(R.id.loadingBar);
         tvEmpty = findViewById(R.id.tvEmpty);
         tvGmsLabel = findViewById(R.id.btnGms).findViewById(R.id.tvGmsLabel);
         tvReportsLabel = findViewById(R.id.tvReportsLabel);
@@ -127,6 +137,26 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         executor.shutdownNow();
+    }
+
+    private void showLoading(String title, String msg) {
+        if (loadingOverlay == null) return;
+        if (loadingTitleView != null) loadingTitleView.setText(title);
+        if (loadingMsgView != null) loadingMsgView.setText(msg);
+        if (loadingBar != null) loadingBar.setProgress(0);
+        if (loadingPercentView != null) loadingPercentView.setText("0%");
+        loadingOverlay.setVisibility(View.VISIBLE);
+    }
+
+    private void updateLoading(int percent, String msg) {
+        if (loadingOverlay == null || loadingOverlay.getVisibility() != View.VISIBLE) return;
+        if (loadingMsgView != null) loadingMsgView.setText(msg);
+        if (loadingBar != null) loadingBar.setProgress(percent);
+        if (loadingPercentView != null) loadingPercentView.setText(percent + "%");
+    }
+
+    private void hideLoading() {
+        if (loadingOverlay != null) loadingOverlay.setVisibility(View.GONE);
     }
 
     private void pickFile() {
@@ -301,7 +331,7 @@ public class MainActivity extends Activity {
 
     /** Install the picked file into the BlackBox container and launch it -> dump hook writes pairip_dump.json. */
     private void fileDump(final Uri uri, final String pkg) {
-        Toast.makeText(this, "Installing in container...", Toast.LENGTH_SHORT).show();
+        showLoading("Dumping " + (pkg != null ? pkg : "APK"), "Installing in container...");
         executor.execute(() -> {
             try {
                 File cached = copyToCache(uri);
@@ -335,16 +365,29 @@ public class MainActivity extends Activity {
                 InstallResult res = BlackBoxCore.get().installPackageAsUser(apkToInstall, 0);
                 boolean ok = res != null && res.success;
                 String p = (pkg != null && !pkg.isEmpty()) ? pkg : (res != null ? res.packageName : null);
-                mainHandler.post(() -> Toast.makeText(this,
-                        ok ? "Installed in container: " + p : "Install failed: " + (res != null ? res.msg : "unknown"),
-                        Toast.LENGTH_LONG).show());
                 if (ok && p != null) {
+                    mainHandler.post(() -> updateLoading(70, "Copying native libs..."));
                     if (bundleDir != null) copySplitLibs(bundleDir, p);
+                    mainHandler.post(() -> updateLoading(90, "Launching app in container..."));
                     BlackBoxCore.get().stopPackage(p, 0);
                     BlackBoxCore.get().launchApk(p, 0);
+                    mainHandler.post(() -> {
+                        hideLoading();
+                        Toast.makeText(this, "Launched " + p + " - dump JSON will appear in Dumps",
+                                Toast.LENGTH_LONG).show();
+                    });
+                } else {
+                    mainHandler.post(() -> {
+                        hideLoading();
+                        Toast.makeText(this,
+                                "Install failed: " + (res != null ? res.msg : "unknown"), Toast.LENGTH_LONG).show();
+                    });
                 }
             } catch (Throwable t) {
-                mainHandler.post(() -> Toast.makeText(this, "Dump failed: " + t, Toast.LENGTH_LONG).show());
+                mainHandler.post(() -> {
+                    hideLoading();
+                    Toast.makeText(this, "Dump failed: " + t, Toast.LENGTH_LONG).show();
+                });
             }
         });
     }
@@ -363,25 +406,33 @@ public class MainActivity extends Activity {
         }
         if (!dir.exists()) dir.mkdirs();
         final File out = new File(dir, pkg + "_patched.apk");
-        Toast.makeText(this, "Patching " + pkg + "...", Toast.LENGTH_SHORT).show();
+        showLoading("Patching " + pkg, "Starting...");
         executor.execute(() -> {
             try {
                 PairipPatcher.convertApksToApk(null, uri, out, json, this, new PairipPatcher.Callback() {
                     @Override public void onProgress(int percent, String message) {
-                        mainHandler.post(() -> Toast.makeText(MainActivity.this,
-                                message + " (" + percent + "%)", Toast.LENGTH_SHORT).show());
+                        mainHandler.post(() -> updateLoading(percent, message));
                     }
                     @Override public void onDone(File file) {
-                        mainHandler.post(() -> Toast.makeText(MainActivity.this,
-                                "Patched: " + file.getAbsolutePath(), Toast.LENGTH_LONG).show());
+                        mainHandler.post(() -> {
+                            hideLoading();
+                            Toast.makeText(MainActivity.this,
+                                    "Patched: " + file.getAbsolutePath(), Toast.LENGTH_LONG).show();
+                        });
                     }
                     @Override public void onError(Exception e) {
-                        mainHandler.post(() -> Toast.makeText(MainActivity.this,
-                                "Patch failed: " + e, Toast.LENGTH_LONG).show());
+                        mainHandler.post(() -> {
+                            hideLoading();
+                            Toast.makeText(MainActivity.this,
+                                    "Patch failed: " + e, Toast.LENGTH_LONG).show();
+                        });
                     }
                 });
             } catch (Throwable t) {
-                mainHandler.post(() -> Toast.makeText(this, "Patch failed: " + t, Toast.LENGTH_LONG).show());
+                mainHandler.post(() -> {
+                    hideLoading();
+                    Toast.makeText(this, "Patch failed: " + t, Toast.LENGTH_LONG).show();
+                });
             }
         });
     }

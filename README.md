@@ -170,3 +170,20 @@ com.sivalabs.rmpairip:xml/filepath = 0x7f130000
 | Dumps screen empty | No `pairip_dump.json` in `sivalabs/pairip/<pkg>/` yet — run the dump flow first |
 | App shows "LicenseCheck only" and no dump JSON | That app uses PairIP LicenseCheck without the VM — there is nothing to dump and no patch needed |
 | GMS crashes with `INTERACT_ACROSS_USERS` / `ACCESS_FINE_LOCATION` | Handled by `BroadcastFix` / `LocationFix` + the runtime location permission request |
+
+
+## 32-bit (armeabi-v7a) build — Smali-only
+
+`rmpairip-smali-32bit.apk` is the 32-bit / Smali-only variant: it has **no native library**
+(so it installs on any ABI, including armeabi-v7a) and opens the **Smali Hard** screen directly
+(`lite/AndroidManifest.xml`, launcher = `SmaliActivity`). It contains the smalifox engine
+(`classes2.dex` = the stripped `classes7.dex`) and the same glass UI (Theme, AppLog, FolderOpener).
+
+The container / PairIP dump / Patch APK features are **not** in the 32-bit build: they need
+`libPairipDumper.so`, and the dumper only ships an arm64-v8a build
+(`VMClassLoaderHook::init`, `DexFileHook::init`, `init_seccomp`, `new_nativeLoad` — the PairIP
+dump hook lives in that native library).
+
+Build: same pipeline with the lite manifest, `--min-sdk-version 21`, classes
+`SmaliActivity` + `Theme` + `AppLog` + `FolderOpener`, then zip `classes.dex` + `classes2.dex`
+(no `lib/`).

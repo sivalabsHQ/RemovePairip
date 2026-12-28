@@ -31,6 +31,7 @@ public class RmApp extends BoxApplication {
                 + " process64=" + is64Bit());
         installCrashLogger();
         JavaDump.install(this);
+        PairipJniDump.load(this);
         ConnectivityFix.install();
         BroadcastFix.install();
         resetSharedUserConfOnce();

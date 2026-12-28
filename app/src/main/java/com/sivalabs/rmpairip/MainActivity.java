@@ -1112,7 +1112,7 @@ public class MainActivity extends Activity {
                         Thread.sleep(2000);
                     } catch (InterruptedException ignored) {
                     }
-                    int entries = dumpEntries(pkg);
+                    int entries = Math.max(dumpEntries(pkg), PairipJniDump.collect(this, pkg));
                     if (entries == 0) {
                         // the VM may init a bit later - give it a second window
                         try {
@@ -1122,7 +1122,7 @@ public class MainActivity extends Activity {
                             Thread.sleep(2000);
                         } catch (Throwable ignored) {
                         }
-                        entries = dumpEntries(pkg);
+                        entries = Math.max(dumpEntries(pkg), PairipJniDump.collect(this, pkg));
                     }
                     final int entries2 = entries;
                     log("32-bit java dump: entries=" + entries2);
@@ -1401,7 +1401,7 @@ public class MainActivity extends Activity {
                 Thread.sleep(2000);
             } catch (InterruptedException ignored) {
             }
-            int entries = dumpEntries(pkg);
+            int entries = Math.max(dumpEntries(pkg), PairipJniDump.collect(this, pkg));
             log("auto dump round " + round + "/" + rounds + ": entries=" + entries);
             final int r = round, e = entries;
             mainHandler.post(() -> {

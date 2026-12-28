@@ -68,7 +68,7 @@
             android:layout_marginTop="6dp"
             android:gravity="center"
             android:lineSpacingExtra="3dp"
-            android:text="PairIP Dumper-oda /storage/emulated/0/Pairip/ folder-la irukura pairip_dump.json files inga varum."
+            android:text="Dump files appear here after you launch an app in the container."
             android:textColor="?attr/cText2"
             android:textSize="13sp" />
     </LinearLayout>

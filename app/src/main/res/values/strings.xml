@@ -4,20 +4,20 @@
     <string name="saved_reports">Saved Reports</string>
     <string name="inspection_report">Inspection Report</string>
     <string name="pick_apk">Pick APK</string>
-    <string name="reports">Reports</string>
+    <string name="reports">Dumps</string>
     <string name="inspect">Inspect</string>
     <string name="saved">Saved</string>
     <string name="copy_path">Copy Path</string>
     <string name="view">View</string>
     <string name="save_report">Save Report</string>
     <string name="share_json">Share JSON</string>
-    <string name="uninstall_gms">Uninstall GMS</string>
+    <string name="uninstall_gms">Remove GMS</string>
     <string name="install_gms">Install GMS</string>
     <string name="dumps">Dumps</string>
-    <string name="edit_json_path">Edit JSON Path</string>
-    <string name="patch">Patch</string>
+    <string name="edit_json_path">Change JSON Path</string>
+    <string name="patch">Patch APK</string>
     <string name="install">Install</string>
-    <string name="remove">Remove</string>
+    <string name="remove">Uninstall</string>
     <string name="black_box_service_name">:black</string>
     <string name="app_icon">app icon</string>
 </resources>

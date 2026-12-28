@@ -373,9 +373,9 @@ public class ReportsActivity extends Activity {
     private void pickApks(DumpItem item) {
         pendingApksItem = item;
         new AlertDialog.Builder(this)
-                .setTitle("Pick the original .apks file")
+                .setTitle("Select the original .apks file")
                 .setMessage("App not installed / single APK - select the original .apks / .apkm / .xapk bundle to patch.")
-                .setPositiveButton("Pick file", (d, w) -> {
+                .setPositiveButton("Choose File", (d, w) -> {
                     Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                     i.addCategory(Intent.CATEGORY_OPENABLE);
                     i.setType("*/*");

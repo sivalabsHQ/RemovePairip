@@ -104,7 +104,7 @@ public class MainActivity extends Activity {
         });
 
         TextView btnTheme = findViewById(R.id.btnTheme);
-        btnTheme.setText(Theme.isLight(this) ? "Light" : "Dark");
+        btnTheme.setText(Theme.isLight(this) ? "Light Theme" : "Dark Theme");
         btnTheme.setOnClickListener(v -> Theme.toggle(this));
         findViewById(R.id.btnFile).setOnClickListener(v -> pickFile());
 
@@ -219,8 +219,8 @@ public class MainActivity extends Activity {
         new android.app.AlertDialog.Builder(this)
                 .setTitle(label)
                 .setMessage(pkg != null ? pkg + "\n\nChoose an action" : "Choose an action")
-                .setPositiveButton("Dump JSON", (d, w) -> fileDump(uri, pkg))
-                .setNeutralButton("Patch", (d, w) -> filePatch(uri, pkg))
+                .setPositiveButton("Dump JSON (Container)", (d, w) -> fileDump(uri, pkg))
+                .setNeutralButton("Patch APK", (d, w) -> filePatch(uri, pkg))
                 .setNegativeButton("Cancel", null)
                 .show();
     }

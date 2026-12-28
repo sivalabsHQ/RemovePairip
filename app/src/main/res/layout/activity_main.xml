@@ -35,7 +35,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="PairIP list · dumps · patch"
+                android:text="PairIP apps · dumps · patch"
                 android:textColor="?attr/cText2"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -141,7 +141,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
-                android:text="File"
+                android:text="Pick File"
                 android:textColor="?attr/cText"
                 android:textSize="13sp"
                 android:fontFamily="sans-serif-medium" />
@@ -165,7 +165,7 @@
         android:layout_marginTop="36dp"
         android:gravity="center"
         android:lineSpacingExtra="4dp"
-        android:text="No installed user apps found."
+        android:text="No PairIP apps found."
         android:textColor="?attr/cText2"
         android:textSize="14sp"
         android:visibility="gone" />

@@ -32,6 +32,35 @@ public class RmApp extends BoxApplication {
         ConnectivityFix.install();
         BroadcastFix.install();
         resetSharedUserConfOnce();
+        scheduleDumpResave();
+    }
+
+    /**
+     * The dumper writes pairip_dump.json right after the virtual Application's onCreate, so a
+     * big app (many VMRunner calls) gives an incomplete dump. Re-save the dump every 5 s for
+     * ~90 s so classes reached later in the run are captured too.
+     */
+    private void scheduleDumpResave() {
+        try {
+            final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+            final Runnable r = new Runnable() {
+                int n = 0;
+
+                @Override
+                public void run() {
+                    try {
+                        java.util.List dumps = com.pairip.dumper.DumpManager.getDumps(RmApp.this);
+                        if (dumps != null && !dumps.isEmpty()) {
+                            com.pairip.dumper.DumpManager.saveDumps(RmApp.this, dumps);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    if (++n < 18) h.postDelayed(this, 5000);
+                }
+            };
+            h.postDelayed(r, 5000);
+        } catch (Throwable ignored) {
+        }
     }
 
     /**

@@ -365,9 +365,7 @@ public class MainActivity extends Activity {
     private void openSmaliHard() {
         log("openSmaliHard");
         try {
-            Intent i = new Intent();
-            i.setClassName(this, "com.buddyapps.smalifox.MainActivity");
-            startActivity(i);
+            startActivity(new Intent(this, SmaliActivity.class));
         } catch (Throwable t) {
             Toast.makeText(this, "Smali Hard failed: " + t, Toast.LENGTH_LONG).show();
         }

@@ -1,4 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SivaLabs RM PairIP</string>
+    <string name="saved_reports">Saved Reports</string>
+    <string name="inspection_report">Inspection Report</string>
+    <string name="pick_apk">Pick APK</string>
+    <string name="reports">Reports</string>
+    <string name="inspect">Inspect</string>
+    <string name="saved">Saved</string>
+    <string name="copy_path">Copy Path</string>
+    <string name="view">View</string>
+    <string name="save_report">Save Report</string>
+    <string name="share_json">Share JSON</string>
 </resources>

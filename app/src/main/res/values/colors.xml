@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_white">#FFFFFF</color>
+    <color name="surface_lavender">#EDE8F5</color>
+    <color name="surface_lavender_soft">#F4F0FA</color>
+    <color name="surface_lavender_stroke">#DDD5EC</color>
+    <color name="surface_chip">#E3DAF2</color>
+    <color name="accent_purple">#5B4597</color>
+    <color name="accent_purple_dark">#47347A</color>
+    <color name="text_primary">#1C1B1F</color>
+    <color name="text_secondary">#5E5B66</color>
+    <color name="status_green">#2E7D32</color>
+    <color name="status_red">#C62828</color>
+    <color name="icon_bg">#FFFFFF</color>
+    <color name="ripple_lavender">#225B4597</color>
+</resources>

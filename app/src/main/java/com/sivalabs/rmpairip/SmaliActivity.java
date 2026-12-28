@@ -377,17 +377,24 @@ public class SmaliActivity extends Activity {
         return v instanceof Boolean && (Boolean) v;
     }
 
+    /** The smalifox Hit fields are public FINAL - setAccessible(true) is needed to change them. */
     private void setBool(Object o, String name, boolean val) {
         try {
-            o.getClass().getField(name).setBoolean(o, val);
-        } catch (Throwable ignored) {
+            java.lang.reflect.Field fl = o.getClass().getField(name);
+            fl.setAccessible(true);
+            fl.setBoolean(o, val);
+        } catch (Throwable t) {
+            AppLog.log(this, "setBool " + name + " failed: " + t);
         }
     }
 
     private void setObj(Object o, String name, Object val) {
         try {
-            o.getClass().getField(name).set(o, val);
-        } catch (Throwable ignored) {
+            java.lang.reflect.Field fl = o.getClass().getField(name);
+            fl.setAccessible(true);
+            fl.set(o, val);
+        } catch (Throwable t) {
+            AppLog.log(this, "setObj " + name + " failed: " + t);
         }
     }
 

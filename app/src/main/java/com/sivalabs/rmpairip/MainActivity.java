@@ -87,11 +87,7 @@ public class MainActivity extends Activity {
 
         listApps.setOnItemClickListener((parent, view, position, id) -> {
             AppRow row = rows.get(position);
-            if (row.vInstalled) {
-                uninstallVirtual(row);
-            } else {
-                installVirtual(row);
-            }
+            launchVirtual(row);
         });
 
         findViewById(R.id.btnGms).setOnClickListener(v -> toggleGms());
@@ -282,6 +278,21 @@ public class MainActivity extends Activity {
         return null;
     }
 
+    private void launchVirtual(AppRow row) {
+        Toast.makeText(this, "Launching " + row.appName + " (Headless Mode)", Toast.LENGTH_SHORT).show();
+        executor.execute(() -> {
+            try {
+                BlackBoxCore.get().stopPackage(row.packageName, 0);
+                boolean ok = BlackBoxCore.get().launchApk(row.packageName, 0);
+                if (!ok) {
+                    mainHandler.post(() -> Toast.makeText(this, "Launch failed: " + row.packageName, Toast.LENGTH_LONG).show());
+                }
+            } catch (Throwable t) {
+                mainHandler.post(() -> Toast.makeText(this, "Launch failed: " + t, Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
     private void uninstallVirtual(AppRow row) {
         executor.execute(() -> {
             try {
@@ -347,9 +358,11 @@ public class MainActivity extends Activity {
             if (row.vInstalled) {
                 vh.tvAction.setText(R.string.remove);
                 vh.tvAction.setTextColor(getColor(R.color.status_red));
+                vh.tvAction.setOnClickListener(v -> uninstallVirtual(row));
             } else {
                 vh.tvAction.setText(R.string.install);
                 vh.tvAction.setTextColor(getColor(R.color.status_green));
+                vh.tvAction.setOnClickListener(v -> installVirtual(row));
             }
             return convertView;
         }

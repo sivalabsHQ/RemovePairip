@@ -16,6 +16,7 @@ public class RmApp extends BoxApplication {
     public void onCreate() {
         super.onCreate();
         ConnectivityFix.install();
+        LocationFix.install();
         resetSharedUserConfOnce();
     }
 

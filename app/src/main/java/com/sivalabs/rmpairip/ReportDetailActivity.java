@@ -47,6 +47,7 @@ public class ReportDetailActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        Theme.apply(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_report_detail);
 
@@ -221,7 +222,7 @@ public class ReportDetailActivity extends Activity {
             progress.setVisibility(View.GONE);
             TextView tv = new TextView(this);
             tv.setText("Could not inspect APK:\n" + ex.getMessage());
-            tv.setTextColor(getColor(R.color.status_red));
+            tv.setTextColor(Theme.color(this, R.attr.cRed));
             tv.setTextSize(14f);
             tv.setPadding(dp(12), dp(24), dp(12), dp(12));
             container.removeAllViews();
@@ -253,9 +254,9 @@ public class ReportDetailActivity extends Activity {
         colLp.setMarginStart(dp(14));
         titleCol.setLayoutParams(colLp);
 
-        TextView tvName = text(r.appName, 19, R.color.text_primary, true);
-        TextView tvPkg = text(r.packageName, 13, R.color.text_secondary, false);
-        TextView tvVer = text("v" + r.versionName + "  (" + r.versionCode + ")", 13, R.color.accent_purple, false);
+        TextView tvName = text(r.appName, 19, R.attr.cText, true);
+        TextView tvPkg = text(r.packageName, 13, R.attr.cText2, false);
+        TextView tvVer = text("v" + r.versionName + "  (" + r.versionCode + ")", 13, R.attr.cAccent, false);
         tvPkg.setPadding(0, dp(2), 0, 0);
         tvVer.setPadding(0, dp(2), 0, 0);
         titleCol.addView(tvName);
@@ -314,7 +315,7 @@ public class ReportDetailActivity extends Activity {
         TextView btnShare = pillButton(
                 getString(R.string.share_json),
                 R.drawable.bg_pill_lavender,
-                getColor(R.color.text_primary)
+                Theme.color(this, R.attr.cText)
         );
         btnShare.setOnClickListener(v -> shareJson());
 
@@ -350,7 +351,7 @@ public class ReportDetailActivity extends Activity {
         LinearLayout libsCard = createCard(R.drawable.bg_card_report, 16);
         libsCard.addView(sectionTitle("Native Libraries (" + r.nativeLibs.size() + ")"));
         if (r.nativeLibs.isEmpty()) {
-            libsCard.addView(text("No native .so libraries found in this APK.", 13, R.color.text_secondary, false));
+            libsCard.addView(text("No native .so libraries found in this APK.", 13, R.attr.cText2, false));
         } else {
             for (int i = 0; i < r.nativeLibs.size(); i++) {
                 InspectorEngine.NativeLib lib = r.nativeLibs.get(i);
@@ -361,12 +362,12 @@ public class ReportDetailActivity extends Activity {
                 String header = lib.name + "  (" + lib.abi
                         + (lib.bitness > 0 ? ", " + lib.bitness + "-bit" : "")
                         + ", " + InspectorEngine.formatSize(lib.sizeBytes) + ")";
-                item.addView(text(header, 14, R.color.text_primary, true));
+                item.addView(text(header, 14, R.attr.cText, true));
 
                 String neededText = lib.needed.isEmpty()
                         ? "DT_NEEDED: none"
                         : "DT_NEEDED: " + join(lib.needed);
-                TextView tvDeps = text(neededText, 12, R.color.text_secondary, false);
+                TextView tvDeps = text(neededText, 12, R.attr.cText2, false);
                 tvDeps.setTypeface(Typeface.MONOSPACE);
                 tvDeps.setPadding(0, dp(2), 0, 0);
                 item.addView(tvDeps);
@@ -383,7 +384,7 @@ public class ReportDetailActivity extends Activity {
         LinearLayout dexCard = createCard(R.drawable.bg_card_report, 16);
         dexCard.addView(sectionTitle("DEX Files (" + r.dexFiles.size() + ")"));
         if (r.dexFiles.isEmpty()) {
-            dexCard.addView(text("No root DEX files found.", 13, R.color.text_secondary, false));
+            dexCard.addView(text("No root DEX files found.", 13, R.attr.cText2, false));
         } else {
             for (InspectorEngine.DexFileInfo d : r.dexFiles) {
                 dexCard.addView(kvRow(d.name, InspectorEngine.formatSize(d.sizeBytes)));
@@ -395,14 +396,14 @@ public class ReportDetailActivity extends Activity {
         LinearLayout permCard = createCard(R.drawable.bg_card_report, 16);
         permCard.addView(sectionTitle("Permissions (" + r.permissions.size() + ")"));
         if (r.permissions.isEmpty()) {
-            permCard.addView(text("No requested permissions declared.", 13, R.color.text_secondary, false));
+            permCard.addView(text("No requested permissions declared.", 13, R.attr.cText2, false));
         } else {
             StringBuilder pb = new StringBuilder();
             for (int i = 0; i < r.permissions.size(); i++) {
                 if (i > 0) pb.append('\n');
                 pb.append("• ").append(r.permissions.get(i));
             }
-            TextView tvPerms = text(pb.toString(), 12, R.color.text_secondary, false);
+            TextView tvPerms = text(pb.toString(), 12, R.attr.cText2, false);
             tvPerms.setTypeface(Typeface.MONOSPACE);
             tvPerms.setLineSpacing(dp(2), 1f);
             tvPerms.setTextIsSelectable(true);
@@ -415,22 +416,22 @@ public class ReportDetailActivity extends Activity {
         pairipCard.addView(sectionTitle("PairIP"));
         if (currentApkFile != null && currentApkFile.exists()) {
             try {
-                TextView tvPairip = text(ApkLogic.analyze(currentApkFile), 12, R.color.text_primary, false);
+                TextView tvPairip = text(ApkLogic.analyze(currentApkFile), 12, R.attr.cText, false);
                 tvPairip.setTypeface(Typeface.MONOSPACE);
                 tvPairip.setTextIsSelectable(true);
                 pairipCard.addView(tvPairip);
             } catch (Exception ex) {
-                pairipCard.addView(text("PairIP analyse failed: " + ex, 12, R.color.text_secondary, false));
+                pairipCard.addView(text("PairIP analyse failed: " + ex, 12, R.attr.cText2, false));
             }
         } else {
-            pairipCard.addView(text("APK file not available for PairIP analysis.", 12, R.color.text_secondary, false));
+            pairipCard.addView(text("APK file not available for PairIP analysis.", 12, R.attr.cText2, false));
         }
         addWithBottomMargin(pairipCard, 12);
 
         // Raw JSON Preview Card
         LinearLayout jsonCard = createCard(R.drawable.bg_card_report, 16);
         jsonCard.addView(sectionTitle("JSON Report Preview"));
-        TextView tvJson = text(json, 11, R.color.text_primary, false);
+        TextView tvJson = text(json, 11, R.attr.cText, false);
         tvJson.setTypeface(Typeface.MONOSPACE);
         tvJson.setTextIsSelectable(true);
         tvJson.setLineSpacing(dp(1), 1f);
@@ -461,7 +462,7 @@ public class ReportDetailActivity extends Activity {
     }
 
     private TextView sectionTitle(String title) {
-        TextView tv = text(title, 16, R.color.accent_purple, true);
+        TextView tv = text(title, 16, R.attr.cAccent, true);
         tv.setPadding(0, 0, 0, dp(8));
         return tv;
     }
@@ -475,7 +476,7 @@ public class ReportDetailActivity extends Activity {
         tv.setPadding(dp(8), dp(8), dp(8), dp(8));
         tv.setText(label + "\n" + value);
         tv.setTextSize(12f);
-        tv.setTextColor(getColor(R.color.text_primary));
+        tv.setTextColor(Theme.color(this, R.attr.cText));
         tv.setLineSpacing(dp(2), 1f);
         return tv;
     }
@@ -498,10 +499,10 @@ public class ReportDetailActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(0, dp(3), 0, dp(3));
 
-        TextView k = text(key, 13, R.color.text_secondary, false);
+        TextView k = text(key, 13, R.attr.cText2, false);
         k.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.44f));
 
-        TextView v = text(value, 13, R.color.text_primary, false);
+        TextView v = text(value, 13, R.attr.cText, false);
         v.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.56f));
         v.setGravity(Gravity.END);
         v.setTextIsSelectable(true);
@@ -516,7 +517,7 @@ public class ReportDetailActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1);
         lp.setMargins(0, dp(4), 0, 0);
         d.setLayoutParams(lp);
-        d.setBackgroundColor(getColor(R.color.surface_lavender_stroke));
+        d.setBackgroundColor(Theme.color(this, R.attr.cCardStroke));
         return d;
     }
 
@@ -526,11 +527,11 @@ public class ReportDetailActivity extends Activity {
         return v;
     }
 
-    private TextView text(String s, float sp, int colorRes, boolean bold) {
+    private TextView text(String s, float sp, int colorAttr, boolean bold) {
         TextView tv = new TextView(this);
         tv.setText(s);
         tv.setTextSize(sp);
-        tv.setTextColor(getColor(colorRes));
+        tv.setTextColor(Theme.color(this, colorAttr));
         if (bold) tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         return tv;
     }

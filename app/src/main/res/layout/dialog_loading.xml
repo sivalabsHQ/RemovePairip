@@ -14,7 +14,7 @@
         android:layout_width="52dp"
         android:layout_height="52dp"
         android:indeterminate="true"
-        android:indeterminateTint="@color/accent_purple" />
+        android:indeterminateTint="?attr/cAccent" />
 
     <TextView
         android:id="@+id/tvLoadingTitle"
@@ -22,7 +22,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="18dp"
         android:text="Patching..."
-        android:textColor="@color/text_primary"
+        android:textColor="?attr/cText"
         android:textSize="18sp"
         android:textStyle="bold" />
 
@@ -33,7 +33,7 @@
         android:layout_marginTop="6dp"
         android:gravity="center"
         android:text="Starting..."
-        android:textColor="@color/text_secondary"
+        android:textColor="?attr/cText2"
         android:textSize="13sp" />
 
     <ProgressBar
@@ -44,6 +44,6 @@
         android:layout_marginTop="18dp"
         android:max="100"
         android:progress="0"
-        android:progressTint="@color/accent_purple"
+        android:progressTint="?attr/cAccent"
         android:progressBackgroundTint="#33FFFFFF" />
 </LinearLayout>

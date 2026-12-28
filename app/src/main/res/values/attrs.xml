@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="cBgTop" format="color" />
+    <attr name="cBgBottom" format="color" />
+    <attr name="cCard" format="color" />
+    <attr name="cCardStroke" format="color" />
+    <attr name="cChip" format="color" />
+    <attr name="cText" format="color" />
+    <attr name="cText2" format="color" />
+    <attr name="cAccent" format="color" />
+    <attr name="cAccentDark" format="color" />
+    <attr name="cGreen" format="color" />
+    <attr name="cRed" format="color" />
+    <attr name="cIconBg" format="color" />
+    <attr name="cRipple" format="color" />
+</resources>

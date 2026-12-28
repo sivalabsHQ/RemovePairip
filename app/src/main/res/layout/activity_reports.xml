@@ -28,7 +28,7 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:text="@string/dumps"
-            android:textColor="@color/text_primary"
+            android:textColor="?attr/cText"
             android:textSize="22sp" />
     </FrameLayout>
 
@@ -58,7 +58,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:text="No dumps yet"
-            android:textColor="@color/text_primary"
+            android:textColor="?attr/cText"
             android:textSize="16sp"
             android:fontFamily="sans-serif-medium" />
 
@@ -69,7 +69,7 @@
             android:gravity="center"
             android:lineSpacingExtra="3dp"
             android:text="PairIP Dumper-oda /storage/emulated/0/Pairip/ folder-la irukura pairip_dump.json files inga varum."
-            android:textColor="@color/text_secondary"
+            android:textColor="?attr/cText2"
             android:textSize="13sp" />
     </LinearLayout>
 

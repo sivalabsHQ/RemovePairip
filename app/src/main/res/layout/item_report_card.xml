@@ -17,7 +17,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:textColor="@color/text_primary"
+            android:textColor="?attr/cText"
             android:textSize="17sp" />
 
         <ImageButton
@@ -35,7 +35,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:textColor="@color/text_primary"
+        android:textColor="?attr/cText"
         android:textSize="14sp" />
 
     <TextView
@@ -44,7 +44,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
         android:lineSpacingExtra="2dp"
-        android:textColor="@color/text_secondary"
+        android:textColor="?attr/cText2"
         android:textSize="13sp" />
 
     <LinearLayout
@@ -79,7 +79,7 @@
                 android:layout_marginStart="6dp"
                 android:fontFamily="sans-serif-medium"
                 android:text="@string/edit_json_path"
-                android:textColor="@color/accent_purple"
+                android:textColor="?attr/cAccent"
                 android:textSize="14sp" />
         </LinearLayout>
 

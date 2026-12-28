@@ -9,6 +9,42 @@
         <item name="android:colorPrimaryDark">@color/accent_purple_dark</item>
         <item name="android:colorAccent">@color/accent_purple</item>
         <item name="android:fontFamily">sans-serif</item>
+        <item name="cBgTop">#1A1240</item>
+        <item name="cBgBottom">#0B0918</item>
+        <item name="cCard">#2BFFFFFF</item>
+        <item name="cCardStroke">#40FFFFFF</item>
+        <item name="cChip">#26FFFFFF</item>
+        <item name="cText">#F5F3FF</item>
+        <item name="cText2">#C4BEDF</item>
+        <item name="cAccent">#8B7CF6</item>
+        <item name="cAccentDark">#6D5BD0</item>
+        <item name="cGreen">#5EE39B</item>
+        <item name="cRed">#FF6B6B</item>
+        <item name="cIconBg">#33FFFFFF</item>
+        <item name="cRipple">#33FFFFFF</item>
+    </style>
+    <style name="AppTheme.Light" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@drawable/bg_glass_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorPrimary">@color/accent_purple_dark</item>
+        <item name="android:colorPrimaryDark">@color/accent_purple_dark</item>
+        <item name="android:colorAccent">@color/accent_purple_dark</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="cBgTop">#F3EEFF</item>
+        <item name="cBgBottom">#FFFFFF</item>
+        <item name="cCard">#CCFFFFFF</item>
+        <item name="cCardStroke">#C9C0E8</item>
+        <item name="cChip">#E7E0F8</item>
+        <item name="cText">#1B1630</item>
+        <item name="cText2">#5C5470</item>
+        <item name="cAccent">#5B4597</item>
+        <item name="cAccentDark">#47347A</item>
+        <item name="cGreen">#1F7A46</item>
+        <item name="cRed">#C62828</item>
+        <item name="cIconBg">#FFFFFF</item>
+        <item name="cRipple">#225B4597</item>
     </style>
     <style name="BTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">@android:color/transparent</item>

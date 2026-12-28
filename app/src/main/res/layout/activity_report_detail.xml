@@ -29,7 +29,7 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:text="@string/inspection_report"
-            android:textColor="@color/text_primary"
+            android:textColor="?attr/cText"
             android:textSize="21sp" />
 
         <ImageButton
@@ -50,7 +50,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="center_horizontal"
         android:layout_marginTop="60dp"
-        android:indeterminateTint="@color/accent_purple"
+        android:indeterminateTint="?attr/cAccent"
         android:visibility="gone" />
 
     <ScrollView

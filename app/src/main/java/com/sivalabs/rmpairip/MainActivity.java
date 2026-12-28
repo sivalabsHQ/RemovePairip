@@ -153,6 +153,7 @@ public class MainActivity extends Activity {
         findViewById(R.id.btnSmali).setOnClickListener(v -> openSmaliHard());
         findViewById(R.id.btnMerge).setOnClickListener(v -> pickMergeFile());
         findViewById(R.id.btnLog).setOnClickListener(v -> showAppLog());
+        findViewById(R.id.btnFrida).setOnClickListener(v -> showFridaDialog());
 
 
         findViewById(R.id.btnReports).setOnClickListener(v ->
@@ -1123,6 +1124,36 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {
         }
         return legacy;
+    }
+
+    /** Frida capture setup (rooted phone): start/stop the bundled frida-server + PC command. */
+    private void showFridaDialog() {
+        final String msg = FridaSetup.status()
+                + "\n\nStart: pushes frida-server (arm, 16.x) to /data/local/tmp/fs32 and runs it on"
+                + " 127.0.0.1:" + FridaSetup.PORT + " (non-default name/port - PairIP scans for the"
+                + " standard ones).\n\nOn the PC:\n" + FridaSetup.pcCommand("<package>");
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Frida capture (root)")
+                .setMessage(msg)
+                .setPositiveButton("Start", (d, w) -> executor.execute(() -> {
+                    final String r = FridaSetup.start(MainActivity.this);
+                    mainHandler.post(() -> Toast.makeText(MainActivity.this, r, Toast.LENGTH_LONG).show());
+                }))
+                .setNegativeButton("Stop", (d, w) -> executor.execute(() -> {
+                    final String r = FridaSetup.stop(MainActivity.this);
+                    mainHandler.post(() -> Toast.makeText(MainActivity.this, r, Toast.LENGTH_SHORT).show());
+                }))
+                .setNeutralButton("Copy cmd", (d, w) -> {
+                    try {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                                getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText(
+                                "frida", FridaSetup.pcCommand("<package>")));
+                        Toast.makeText(this, "Frida command copied", Toast.LENGTH_SHORT).show();
+                    } catch (Throwable ignored) {
+                    }
+                })
+                .show();
     }
 
     /**

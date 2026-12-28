@@ -218,6 +218,27 @@
                 android:textColor="?attr/cText"
                 android:textSize="13sp" />
         </LinearLayout>
+        <LinearLayout
+            android:id="@+id/btnFrida"
+            android:layout_width="wrap_content"
+            android:layout_height="42dp"
+            android:layout_marginStart="5dp"
+            android:background="@drawable/bg_pill_lavender"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:text="Frida"
+                android:textColor="?attr/cText"
+                android:textSize="13sp" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- Section header: PairIP apps -->

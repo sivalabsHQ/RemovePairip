@@ -31,6 +31,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.zip.ZipFile;
 
+import top.niunaijun.blackbox.BlackBoxCore;
+import top.niunaijun.blackbox.core.GmsCore;
+import top.niunaijun.blackbox.entity.pm.InstallResult;
+
 /** Main screen: PairIP apps only, Uninstall/Install GMS pill, Dumps pill, Install/Remove action. */
 public class MainActivity extends Activity {
 
@@ -44,13 +48,15 @@ public class MainActivity extends Activity {
         final String packageName;
         final Drawable icon;
         final boolean installed;
+        final boolean vInstalled;
         final boolean hasPatch;
 
-        AppRow(String appName, String packageName, Drawable icon, boolean installed, boolean hasPatch) {
+        AppRow(String appName, String packageName, Drawable icon, boolean installed, boolean vInstalled, boolean hasPatch) {
             this.appName = appName;
             this.packageName = packageName;
             this.icon = icon;
             this.installed = installed;
+            this.vInstalled = vInstalled;
             this.hasPatch = hasPatch;
         }
     }
@@ -81,10 +87,10 @@ public class MainActivity extends Activity {
 
         listApps.setOnItemClickListener((parent, view, position, id) -> {
             AppRow row = rows.get(position);
-            if (row.installed) {
-                uninstallApp(row);
+            if (row.vInstalled) {
+                uninstallVirtual(row);
             } else {
-                installPatched(row);
+                installVirtual(row);
             }
         });
 
@@ -99,9 +105,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (tvGmsLabel != null) {
-            tvGmsLabel.setText(isInstalled(GMS_PACKAGE) ? R.string.uninstall_gms : R.string.install_gms);
-        }
+        updateGmsLabel();
         loadPairipApps();
     }
 
@@ -123,7 +127,7 @@ public class MainActivity extends Activity {
     }
 
     private void toggleGms() {
-        if (isInstalled(GMS_PACKAGE)) {
+        if (GmsCore.isInstalledGoogleService(0)) {
             uninstallGms();
         } else {
             installGms();
@@ -132,36 +136,40 @@ public class MainActivity extends Activity {
 
     private void uninstallGms() {
         Toast.makeText(this, "Uninstalling GMS...", Toast.LENGTH_SHORT).show();
-        try {
-            Intent i = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + GMS_PACKAGE));
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(i);
-            return;
-        } catch (Exception ignored) {
-        }
-        // fallback: pm uninstall --user 0 (works when the app has shell/root rights)
-        try {
-            Process p = Runtime.getRuntime().exec(new String[]{"pm", "uninstall", "--user", "0", GMS_PACKAGE});
-            int code = p.waitFor();
-            Toast.makeText(this, code == 0 ? "GMS uninstalled" : "GMS uninstall failed (" + code + ")", Toast.LENGTH_LONG).show();
-        } catch (Exception ex) {
-            Toast.makeText(this, "GMS uninstall failed: " + ex.getMessage(), Toast.LENGTH_LONG).show();
-        }
-        loadPairipApps();
+        executor.execute(() -> {
+            try {
+                GmsCore.uninstallGApps(0);
+                mainHandler.post(() -> {
+                    Toast.makeText(this, "GMS Uninstalled", Toast.LENGTH_SHORT).show();
+                    updateGmsLabel();
+                });
+            } catch (Throwable t) {
+                mainHandler.post(() -> Toast.makeText(this, "GMS uninstall failed: " + t, Toast.LENGTH_LONG).show());
+            }
+        });
     }
 
     private void installGms() {
         Toast.makeText(this, "Installing GMS...", Toast.LENGTH_SHORT).show();
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + GMS_PACKAGE)));
-            return;
-        } catch (Exception ignored) {
-        }
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW,
-                    Uri.parse("https://play.google.com/store/apps/details?id=" + GMS_PACKAGE)));
-        } catch (Exception ex) {
-            Toast.makeText(this, "No browser / Play Store: " + ex.getMessage(), Toast.LENGTH_LONG).show();
+        executor.execute(() -> {
+            try {
+                InstallResult r = GmsCore.installGApps(0);
+                mainHandler.post(() -> {
+                    Toast.makeText(this, r.success ? "GMS Installed" : "GMS Install Failed: " + r.msg, Toast.LENGTH_LONG).show();
+                    updateGmsLabel();
+                });
+            } catch (Throwable t) {
+                mainHandler.post(() -> Toast.makeText(this, "GMS install failed: " + t, Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
+    private void updateGmsLabel() {
+        if (tvGmsLabel == null) return;
+        boolean supported = GmsCore.isSupportGms();
+        findViewById(R.id.btnGms).setVisibility(supported ? View.VISIBLE : View.GONE);
+        if (supported) {
+            tvGmsLabel.setText(GmsCore.isInstalledGoogleService(0) ? R.string.uninstall_gms : R.string.install_gms);
         }
     }
 
@@ -204,7 +212,9 @@ public class MainActivity extends Activity {
                 String name = label != null ? label.toString() : pkg;
                 Drawable icon = pm.getApplicationIcon(ai);
                 boolean hasPatch = findPatchedApk(pkg) != null;
-                loaded.add(new AppRow(name, pkg, icon, true, hasPatch));
+                boolean vInstalled = false;
+                try { vInstalled = BlackBoxCore.get().isInstalled(pkg, 0); } catch (Throwable ignored) {}
+                loaded.add(new AppRow(name, pkg, icon, true, vInstalled, hasPatch));
             }
 
             // packages that have a dump folder but are not installed -> Install
@@ -218,13 +228,11 @@ public class MainActivity extends Activity {
                     File patched = findPatchedApk(pkg);
                     if (patched == null) continue;
                     seen.add(pkg);
-                    loaded.add(new AppRow(pkg, pkg, null, false, true));
+                    loaded.add(new AppRow(pkg, pkg, null, false, false, true));
                 }
             }
 
             Collections.sort(loaded, (a, b) -> a.appName.compareToIgnoreCase(b.appName));
-
-            boolean gmsInstalled = isInstalled(GMS_PACKAGE);
 
             mainHandler.post(() -> {
                 progressBar.setVisibility(View.GONE);
@@ -234,7 +242,7 @@ public class MainActivity extends Activity {
                 if (rows.isEmpty()) {
                     tvEmpty.setText("No PairIP apps found on your phone.");
                 }
-                tvGmsLabel.setText(gmsInstalled ? R.string.uninstall_gms : R.string.install_gms);
+                updateGmsLabel();
                 adapter.notifyDataSetChanged();
             });
         });
@@ -274,30 +282,32 @@ public class MainActivity extends Activity {
         return null;
     }
 
-    private void uninstallApp(AppRow row) {
-        Toast.makeText(this, "Removing " + row.appName, Toast.LENGTH_SHORT).show();
-        try {
-            startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + row.packageName)));
-        } catch (Exception ex) {
-            Toast.makeText(this, "Uninstall failed: " + ex.getMessage(), Toast.LENGTH_LONG).show();
-        }
+    private void uninstallVirtual(AppRow row) {
+        executor.execute(() -> {
+            try {
+                BlackBoxCore.get().uninstallPackageAsUser(row.packageName, 0);
+                mainHandler.post(() -> {
+                    Toast.makeText(this, "Removed " + row.appName, Toast.LENGTH_SHORT).show();
+                    loadPairipApps();
+                });
+            } catch (Throwable t) {
+                mainHandler.post(() -> Toast.makeText(this, "Remove failed: " + t, Toast.LENGTH_LONG).show());
+            }
+        });
     }
 
-    private void installPatched(AppRow row) {
-        File apk = findPatchedApk(row.packageName);
-        if (apk == null) {
-            Toast.makeText(this, "No patched APK yet", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        try {
-            Uri uri = ApkProvider.uriFor(apk);
-            Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(uri, "application/vnd.android.package-archive");
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(i);
-        } catch (Exception ex) {
-            Toast.makeText(this, "Install failed: " + ex.getMessage(), Toast.LENGTH_LONG).show();
-        }
+    private void installVirtual(AppRow row) {
+        executor.execute(() -> {
+            try {
+                InstallResult r = BlackBoxCore.get().installPackageAsUser(row.packageName, 0);
+                mainHandler.post(() -> {
+                    Toast.makeText(this, r.success ? "Installed " + row.appName : "Install failed: " + r.msg, Toast.LENGTH_LONG).show();
+                    loadPairipApps();
+                });
+            } catch (Throwable t) {
+                mainHandler.post(() -> Toast.makeText(this, "Install failed: " + t, Toast.LENGTH_LONG).show());
+            }
+        });
     }
 
     private final class AppAdapter extends BaseAdapter {
@@ -334,7 +344,7 @@ public class MainActivity extends Activity {
             vh.tvPackageName.setText(row.packageName);
             if (row.icon != null) vh.imgAppIcon.setImageDrawable(row.icon);
 
-            if (row.installed) {
+            if (row.vInstalled) {
                 vh.tvAction.setText(R.string.remove);
                 vh.tvAction.setTextColor(getColor(R.color.status_red));
             } else {

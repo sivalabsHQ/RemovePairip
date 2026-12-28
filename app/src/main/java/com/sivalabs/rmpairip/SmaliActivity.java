@@ -566,7 +566,14 @@ public class SmaliActivity extends Activity {
                         tvStatus.setText("Analysis returned no report");
                         return;
                     }
-                    tvStatus.setText("Analysis done: " + hitsCount(r) + " hits, " + nativeCount(r) + " native");
+                    int sigN = 0;
+                    try {
+                        List sc = (List) f(r, "signatureChecks");
+                        sigN = sc == null ? 0 : sc.size();
+                    } catch (Throwable ignored) {
+                    }
+                    tvStatus.setText("Analysis done: " + hitsCount(r) + " hits, " + nativeCount(r)
+                            + " native, " + sigN + " signature");
                     buildChips();
                     renderCards();
                 });
@@ -582,15 +589,45 @@ public class SmaliActivity extends Activity {
         });
     }
 
-    private List<Object> hitList() {
-        List<Object> out = new ArrayList<>();
+    private static final class Entry {
+        final int kind; // 0 = dex hit, 1 = native hit, 2 = signature check hit
+        final Object obj;
+
+        Entry(int kind, Object obj) {
+            this.kind = kind;
+            this.obj = obj;
+        }
+    }
+
+    private List<Entry> entries() {
+        List<Entry> out = new ArrayList<>();
         if (report == null) return out;
         try {
             List l = (List) report.hits;
-            if (l != null) for (Object o : l) out.add(o);
+            if (l != null) for (Object o : l) out.add(new Entry(0, o));
+        } catch (Throwable ignored) {
+        }
+        try {
+            List l = (List) f(report, "nativeHits");
+            if (l != null) for (Object o : l) out.add(new Entry(1, o));
+        } catch (Throwable ignored) {
+        }
+        try {
+            List l = (List) f(report, "signatureChecks");
+            if (l != null) for (Object o : l) out.add(new Entry(2, o));
         } catch (Throwable ignored) {
         }
         return out;
+    }
+
+    private boolean isSelected(Entry e) {
+        if (e.kind == 2) return f(e.obj, "selectedAction") != null;
+        return fb(e.obj, "autoChecked");
+    }
+
+    private void setSelected(Entry e, boolean on) {
+        if (e.kind != 2) setBool(e.obj, "autoChecked", on);
+        setObj(e.obj, "selectedAction", on ? f(e.obj, "recommendedAction") : null);
     }
 
     private int hitsCount(ApkAnalyzerEngine.AnalysisReport r) {
@@ -614,32 +651,36 @@ public class SmaliActivity extends Activity {
         return cat == null ? "" : String.valueOf(cat);
     }
 
-    private boolean matchesCategory(Object hit, String filter) {
+    private boolean matchesCategory(Entry e, String filter) {
         if ("All".equals(filter)) return true;
-        String cat = catName(hit).toUpperCase();
-        String badge = fs(hit, "badge").toUpperCase();
-        String s = cat + " " + badge;
+        if ("Native .so".equals(filter)) return e.kind == 1;
+        if ("Signature".equals(filter)) return e.kind == 2;
+        if (e.kind != 0) return false;
+        String s = (catName(e.obj) + " " + fs(e.obj, "badge")).toUpperCase();
         if ("Gates".equals(filter)) return s.contains("GATE");
         if ("Billing".equals(filter)) return s.contains("BILLING");
-        if ("Items".equals(filter)) return s.contains("MODEL") || s.contains("PREFS") || s.contains("CUSTOM")
-                || s.contains("ITEM");
-        if ("Native .so".equals(filter)) return false;
-        if ("Signature".equals(filter)) return s.contains("SIGNATURE");
+        if ("Items".equals(filter)) return !s.contains("GATE") && !s.contains("BILLING");
         return true;
     }
 
     private void buildChips() {
         chipsRow.removeAllViews();
-        List<Object> all = hitList();
-        int gates = 0, billing = 0, items = 0, nativeN = nativeCount(report);
-        for (Object h : all) {
-            String c = catName(h).toUpperCase();
-            if (c.contains("GATE")) gates++;
-            else if (c.contains("BILLING")) billing++;
-            else items++;
+        List<Entry> all = entries();
+        int gates = 0, billing = 0, items = 0, nativeN = 0, sigN = 0;
+        for (Entry e : all) {
+            if (e.kind == 1) {
+                nativeN++;
+            } else if (e.kind == 2) {
+                sigN++;
+            } else {
+                String c = catName(e.obj).toUpperCase();
+                if (c.contains("GATE")) gates++;
+                else if (c.contains("BILLING")) billing++;
+                else items++;
+            }
         }
-        String[] names = {"All", "Gates", "Billing", "Items", "Native .so"};
-        int[] counts = {all.size(), gates, billing, items, nativeN};
+        String[] names = {"All", "Gates", "Billing", "Items", "Native .so", "Signature"};
+        int[] counts = {all.size(), gates, billing, items, nativeN, sigN};
         for (int i = 0; i < names.length; i++) {
             final String name = names[i];
             TextView chip = pill(name + " (" + counts[i] + ")");
@@ -663,12 +704,48 @@ public class SmaliActivity extends Activity {
         cardsBox.removeAllViews();
         if (report == null) return;
 
-        // summary line
+        // summary line: target · DEX · SO · pkg / classes, methods / SDKs / SIG
         TextView sum = new TextView(this);
         StringBuilder sb = new StringBuilder();
         sb.append(report.targetLabel != null ? report.targetLabel : currentLabel);
         sb.append(" · ").append(report.dexCount).append(" DEX · ").append(report.soCount).append(" SO");
-        if (report.packageName != null) sb.append(" · ").append(report.packageName);
+        sb.append("\n");
+        if (report.packageName != null) sb.append(report.packageName);
+        try {
+            Object ds = f(report, "dexSummary");
+            if (ds != null) {
+                sb.append("  |  ").append(fs(ds, "classes")).append(" classes, ")
+                        .append(fs(ds, "methods")).append(" methods");
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Object sdks = f(report, "detectedSdks");
+            if (sdks instanceof java.util.Collection && !((java.util.Collection) sdks).isEmpty()) {
+                sb.append("\nSDKs: ");
+                boolean first = true;
+                for (Object x : (java.util.Collection) sdks) {
+                    if (!first) sb.append(", ");
+                    sb.append(String.valueOf(x));
+                    first = false;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        if (report.hasBillingPermission) sb.append("  |  BILLING");
+        try {
+            Object sig = f(report, "signatureReport");
+            if (sig != null) {
+                StringBuilder sv = new StringBuilder();
+                if (fb(sig, "hasV1")) sv.append("v1+");
+                if (fb(sig, "hasV2")) sv.append("v2+");
+                if (fb(sig, "hasV3")) sv.append("v3");
+                String state = (fb(sig, "hasWeakCertOrAlg") || fb(sig, "hasInvalidVerification"))
+                        ? "WARNING" : "OK";
+                sb.append("  |  SIG: ").append(state).append(" (").append(sv).append(")");
+            }
+        } catch (Throwable ignored) {
+        }
         sum.setText(sb.toString());
         sum.setTextSize(12);
         sum.setTextColor(Theme.color(this, R.attr.cText2));
@@ -679,15 +756,16 @@ public class SmaliActivity extends Activity {
         String flt = etFilter.getText() == null ? "" : etFilter.getText().toString().trim().toLowerCase();
 
         int shown = 0, selected = 0, total = 0;
-        for (Object h : hitList()) {
-            if (!matchesCategory(h, categoryFilter)) continue;
+        for (Entry e : entries()) {
+            if (!matchesCategory(e, categoryFilter)) continue;
             total++;
-            if (fb(h, "autoChecked")) selected++;
-            String hay = (fs(h, "title") + " " + fs(h, "classDesc") + " " + fs(h, "reason") + " "
-                    + fs(h, "badge")).toLowerCase();
+            if (isSelected(e)) selected++;
+            String hay = (fs(e.obj, "title") + " " + fs(e.obj, "classDesc") + " " + fs(e.obj, "reason") + " "
+                    + fs(e.obj, "badge") + " " + fs(e.obj, "symbolName") + " " + fs(e.obj, "soBaseName"))
+                    .toLowerCase();
             if (kw.length() > 0 && !hay.contains(kw)) continue;
             if (flt.length() > 0 && !hay.contains(flt)) continue;
-            cardsBox.addView(buildCard(h));
+            cardsBox.addView(buildCard(e));
             shown++;
             if (shown >= 300) break;
         }
@@ -707,7 +785,8 @@ public class SmaliActivity extends Activity {
         }
     }
 
-    private View buildCard(final Object h) {
+    private View buildCard(final Entry entry) {
+        final Object h = entry.obj;
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackgroundResource(R.drawable.bg_card_lavender);
@@ -727,7 +806,7 @@ public class SmaliActivity extends Activity {
         badge.setTextColor(Theme.color(this, R.attr.cAccent));
         top.addView(badge, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        final boolean checked = fb(h, "autoChecked");
+        final boolean checked = isSelected(entry);
         final TextView sel = new TextView(this);
         sel.setText(checked ? "✓ Selected" : "+ Select");
         sel.setTextSize(11);
@@ -747,9 +826,16 @@ public class SmaliActivity extends Activity {
         title.setPadding(0, dp(6), 0, dp(2));
         card.addView(title);
 
-        // dex · class
+        // sub line: dex · class  |  so · symbol  |  location
         TextView sub = new TextView(this);
-        sub.setText(fs(h, "dexName") + "  ·  " + fs(h, "classDesc"));
+        if (entry.kind == 1) {
+            sub.setText(fs(h, "soBaseName") + "  ·  " + fs(h, "symbolName"));
+        } else if (entry.kind == 2) {
+            sub.setText(fs(h, "locationHint").isEmpty() ? fs(h, "classDesc")
+                    : fs(h, "locationHint"));
+        } else {
+            sub.setText(fs(h, "dexName") + "  ·  " + fs(h, "classDesc"));
+        }
         sub.setTextSize(11);
         sub.setTextColor(Theme.color(this, R.attr.cText2));
         card.addView(sub);
@@ -781,7 +867,7 @@ public class SmaliActivity extends Activity {
         }
 
         if (detailed) {
-            String smali = fs(h, "smaliPreview");
+            String smali = entry.kind == 1 ? fs(h, "asmPreview") : fs(h, "smaliPreview");
             if (smali.length() > 0) {
                 TextView tvSm = new TextView(this);
                 tvSm.setText(smali);
@@ -794,10 +880,7 @@ public class SmaliActivity extends Activity {
         }
 
         sel.setOnClickListener(v -> {
-            boolean now = !fb(h, "autoChecked");
-            setBool(h, "autoChecked", now);
-            Object recommended = f(h, "recommendedAction");
-            setObj(h, "selectedAction", now ? recommended : null);
+            setSelected(entry, !isSelected(entry));
             renderCards();
         });
         return card;
@@ -805,10 +888,9 @@ public class SmaliActivity extends Activity {
 
     private void autoSelect() {
         if (report == null) return;
-        for (Object h : hitList()) {
-            if (fb(h, "patchSupported") || f(h, "recommendedAction") != null) {
-                setBool(h, "autoChecked", true);
-                setObj(h, "selectedAction", f(h, "recommendedAction"));
+        for (Entry e : entries()) {
+            if (fb(e.obj, "patchSupported") || f(e.obj, "recommendedAction") != null) {
+                setSelected(e, true);
             }
         }
         renderCards();
@@ -816,10 +898,9 @@ public class SmaliActivity extends Activity {
 
     private void checkAll() {
         if (report == null) return;
-        for (Object h : hitList()) {
-            if (!matchesCategory(h, categoryFilter)) continue;
-            setBool(h, "autoChecked", true);
-            setObj(h, "selectedAction", f(h, "recommendedAction"));
+        for (Entry e : entries()) {
+            if (!matchesCategory(e, categoryFilter)) continue;
+            setSelected(e, true);
         }
         renderCards();
     }
@@ -837,9 +918,11 @@ public class SmaliActivity extends Activity {
         sb.append("Dex: ").append(report.dexCount).append("   .so: ").append(report.soCount).append('\n');
         sb.append("Billing permission: ").append(report.hasBillingPermission).append('\n');
         sb.append("Hits: ").append(hitsCount(report)).append("   native: ").append(nativeCount(report)).append("\n\n");
-        for (Object h : hitList()) {
-            sb.append(fs(h, "badge")).append("  ").append(fs(h, "title")).append("   (")
-                    .append(fs(h, "dexName")).append(")\n");
+        for (Entry e : entries()) {
+            sb.append(fs(e.obj, "badge")).append("  ").append(fs(e.obj, "title")).append("   (")
+                    .append(e.kind == 1 ? fs(e.obj, "soBaseName")
+                            : e.kind == 2 ? fs(e.obj, "locationHint") : fs(e.obj, "dexName"))
+                    .append(")\n");
         }
         reportText = sb.toString();
         new AlertDialog.Builder(this)

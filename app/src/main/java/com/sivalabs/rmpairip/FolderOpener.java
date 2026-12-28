@@ -29,6 +29,33 @@ public final class FolderOpener {
         return (int) (v * a.getResources().getDisplayMetrics().density);
     }
 
+    /** Opens the folder in the chosen app, falling back to its launcher activity if the URI is refused. */
+    private static void openHandler(Activity a, Intent view, String pkg, String name, boolean isDir, Uri dirUri) {
+        try {
+            Intent i;
+            if (isDir) {
+                i = new Intent(view);
+            } else {
+                i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                i.putExtra("android.provider.extra.INITIAL_URI", dirUri);
+            }
+            i.setClassName(pkg, name);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            a.startActivity(i);
+            return;
+        } catch (Throwable ignored) {
+        }
+        try {
+            Intent launch = a.getPackageManager().getLaunchIntentForPackage(pkg);
+            if (launch != null) {
+                a.startActivity(launch);
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+        Toast.makeText(a, "Could not open " + pkg, Toast.LENGTH_LONG).show();
+    }
+
     public static void open(final Activity a, String rel) {
         final String path = "/storage/emulated/0/" + rel;
         Uri dirUri = Uri.parse("content://com.android.externalstorage.documents/document/"
@@ -41,9 +68,17 @@ public final class FolderOpener {
 
         final PackageManager pm = a.getPackageManager();
         final List<ResolveInfo> handlers = new ArrayList<>();
+        final java.util.Set<String> dirHandlers = new java.util.HashSet<>();
         try {
             List<ResolveInfo> r = pm.queryIntentActivities(view, 0);
-            if (r != null) handlers.addAll(r);
+            if (r != null) {
+                for (ResolveInfo ri : r) {
+                    if (ri.activityInfo != null) {
+                        dirHandlers.add(ri.activityInfo.packageName + "/" + ri.activityInfo.name);
+                    }
+                }
+                handlers.addAll(r);
+            }
         } catch (Throwable ignored) {
         }
         // also list the installed file managers (OPEN_DOCUMENT_TREE handlers) not already there
@@ -65,6 +100,8 @@ public final class FolderOpener {
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(a, 20);
         root.setPadding(pad, dp(a, 8), pad, dp(a, 8));
+        android.widget.ScrollView scroll = new android.widget.ScrollView(a);
+        scroll.addView(root);
 
         TextView tvPath = new TextView(a);
         tvPath.setText(path);
@@ -109,15 +146,8 @@ public final class FolderOpener {
                     ViewGroup.LayoutParams.WRAP_CONTENT));
             final String pkg = ri.activityInfo.packageName;
             final String name = ri.activityInfo.name;
-            row.setOnClickListener(v -> {
-                try {
-                    Intent i = new Intent(view);
-                    i.setClassName(pkg, name);
-                    a.startActivity(i);
-                } catch (Throwable t) {
-                    Toast.makeText(a, "Open failed: " + t, Toast.LENGTH_LONG).show();
-                }
-            });
+            final boolean isDir = dirHandlers.contains(pkg + "/" + name);
+            row.setOnClickListener(v -> openHandler(a, view, pkg, name, isDir, dirUri));
             root.addView(row);
         }
 
@@ -131,7 +161,7 @@ public final class FolderOpener {
 
         new AlertDialog.Builder(a)
                 .setTitle("Open folder")
-                .setView(root)
+                .setView(scroll)
                 .setPositiveButton("Close", null)
                 .setNeutralButton("Copy path", (d, w) -> {
                     try {

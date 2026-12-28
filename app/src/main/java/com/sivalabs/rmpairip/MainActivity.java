@@ -163,11 +163,18 @@ public class MainActivity extends Activity {
 
     /** Read our own process log (logd lets an app read its own UID's logs) and show the BlackBox lines. */
     private void showContainerLog(int delayMs) {
+        showContainerLog(delayMs, null);
+    }
+
+    /** @param since logcat -t time filter ("MM-dd HH:mm:ss.SSS"), null = last 3000 lines */
+    private void showContainerLog(int delayMs, final String since) {
         mainHandler.postDelayed(() -> executor.execute(() -> {
             StringBuilder sb = new StringBuilder();
             try {
-                Process proc = new ProcessBuilder("logcat", "-d", "-t", "2000")
-                        .redirectErrorStream(true).start();
+                ProcessBuilder pb = since != null
+                        ? new ProcessBuilder("logcat", "-d", "-t", since)
+                        : new ProcessBuilder("logcat", "-d", "-t", "3000");
+                Process proc = pb.redirectErrorStream(true).start();
                 BufferedReader r = new BufferedReader(new InputStreamReader(proc.getInputStream()));
                 String line;
                 while ((line = r.readLine()) != null) {
@@ -179,7 +186,7 @@ public class MainActivity extends Activity {
                             || low.contains("exception") || low.contains("unsatisfiedlink")
                             || low.contains("classnotfound") || low.contains("resources$notfound")) {
                         sb.append(line).append('\n');
-                        if (sb.length() > 12000) break;
+                        if (sb.length() > 14000) break;
                     }
                 }
                 proc.destroy();
@@ -434,6 +441,8 @@ public class MainActivity extends Activity {
                     mainHandler.post(() -> Toast.makeText(this, "Libs: " + libInfo, Toast.LENGTH_LONG).show());
                     mainHandler.post(() -> updateLoading(90, "Launching app in container..."));
                     BlackBoxCore.get().stopPackage(p, 0);
+                    final String since = new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS",
+                            java.util.Locale.US).format(new java.util.Date());
                     android.content.Intent li = null;
                     try {
                         li = BlackBoxCore.getBPackageManager().getLaunchIntentForPackage(p, 0);
@@ -476,7 +485,7 @@ public class MainActivity extends Activity {
                         Toast.makeText(this, "launched=" + launchedF + " installed=" + inst + " " + howF
                                 + " - checking container log...", Toast.LENGTH_LONG).show();
                     });
-                    showContainerLog(5000);
+                    showContainerLog(8000, since);
                 } else {
                     mainHandler.post(() -> {
                         hideLoading();

@@ -133,7 +133,29 @@ public class MainActivity extends Activity {
         installReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context c, Intent i) {
-                int status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+                int status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, Integer.MIN_VALUE);
+                if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                    // the system asks us to show the confirmation dialog
+                    Intent confirm = null;
+                    if (android.os.Build.VERSION.SDK_INT >= 33) {
+                        confirm = i.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class);
+                    } else {
+                        confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
+                    }
+                    if (confirm != null) {
+                        confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        try {
+                            startActivity(confirm);
+                        } catch (Throwable t) {
+                            Toast.makeText(MainActivity.this, "Confirm dialog failed: " + t,
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    } else {
+                        Toast.makeText(MainActivity.this, "No confirmation intent from installer",
+                                Toast.LENGTH_LONG).show();
+                    }
+                    return;
+                }
                 String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
                 Toast.makeText(MainActivity.this,
                         status == PackageInstaller.STATUS_SUCCESS ? "Installed on phone"

@@ -927,8 +927,8 @@ public class MainActivity extends Activity {
 
             AppRow row = rows.get(position);
             vh.tvAppName.setText(row.appName);
-            vh.tvPackageName.setText(row.kind == 2 ? row.packageName + "  ·  PairIP VM"
-                    : row.kind == 1 ? row.packageName + "  ·  LicenseCheck only" : row.packageName);
+            vh.tvPackageName.setText(row.kind == 2 ? row.packageName + "\nPairIP VM"
+                    : row.kind == 1 ? row.packageName + "\nLicenseCheck only" : row.packageName);
             if (row.icon != null) vh.imgAppIcon.setImageDrawable(row.icon);
 
             if (row.vInstalled) {

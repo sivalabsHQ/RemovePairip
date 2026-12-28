@@ -1229,8 +1229,28 @@ public class MainActivity extends Activity {
                 msg = "32-bit phone: the PairIP dump hook lives only in the 64-bit native lib"
                         + " (libPairipDumper.so is arm64-only) - dump needs a 64-bit device.";
                 log("32-bit dump unsupported: no dump hook in the armeabi-v7a native lib");
+            } else if (total == 0) {
+                // the container run died before the PairIP VM initialised - no dump possible here
+                getSharedPreferences("rootneed", MODE_PRIVATE).edit()
+                        .putBoolean(pkg, true).apply();
+                msg = "Dump failed (entries 0): this app's PairIP anti-tamper kills the container."
+                        + " Root phone needed (Frida capture) - container dump cannot do it.";
+                log("dump failed for " + pkg + ": root phone needed (container anti-tamper)");
+            } else {
+                getSharedPreferences("rootneed", MODE_PRIVATE).edit()
+                        .putBoolean(pkg, false).apply();
             }
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+            if (total == 0 && RmApp.is64Bit()) {
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("Root phone needed")
+                        .setMessage(pkg + "\n\nThe app's PairIP anti-tamper kills the container"
+                                + " before its VM starts, so no dump can be captured here.\n\n"
+                                + "A rooted phone with a Frida capture (the RePairip method) is needed"
+                                + " for this app. The row is marked \"root phone needed\".")
+                        .setPositiveButton("OK", null)
+                        .show();
+            }
         });
     }
 
@@ -1294,7 +1314,10 @@ public class MainActivity extends Activity {
 
             AppRow row = rows.get(position);
             vh.tvAppName.setText(row.appName);
-            vh.tvPackageName.setText(row.kind == 2 ? row.packageName + "\nPairIP VM"
+            boolean rootNeeded = getSharedPreferences("rootneed", MODE_PRIVATE)
+                    .getBoolean(row.packageName, false);
+            vh.tvPackageName.setText(row.kind == 2
+                    ? row.packageName + "\nPairIP VM" + (rootNeeded ? " · root phone needed" : "")
                     : row.kind == 1 ? row.packageName + "\nLicenseCheck only" : row.packageName);
             if (row.icon != null) vh.imgAppIcon.setImageDrawable(row.icon);
 

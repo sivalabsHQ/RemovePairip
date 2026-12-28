@@ -164,6 +164,7 @@ public final class VmRunnerStub {
                         dst.delete();
                     }
                     src.delete();
+                    System.gc();
                 }
             }
             if (total == 0) return 0;

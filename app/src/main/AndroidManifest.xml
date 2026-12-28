@@ -188,7 +188,7 @@
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:name="com.pairip.dumper.BoxApplication"
+        android:name=".RmApp"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"

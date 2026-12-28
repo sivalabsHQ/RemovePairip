@@ -1061,17 +1061,69 @@ public class MainActivity extends Activity {
     private void launchVirtual(AppRow row) {
         log("launchVirtual " + row.packageName);
         Toast.makeText(this, "Launching " + row.appName + " (Headless Mode)", Toast.LENGTH_SHORT).show();
+        final String pkg = row.packageName;
         executor.execute(() -> {
             try {
-                BlackBoxCore.get().stopPackage(row.packageName, 0);
-                boolean ok = BlackBoxCore.get().launchApk(row.packageName, 0);
+                BlackBoxCore.get().stopPackage(pkg, 0);
+                boolean ok = BlackBoxCore.get().launchApk(pkg, 0);
                 if (!ok) {
-                    mainHandler.post(() -> Toast.makeText(this, "Launch failed: " + row.packageName, Toast.LENGTH_LONG).show());
+                    mainHandler.post(() -> Toast.makeText(this, "Launch failed: " + pkg, Toast.LENGTH_LONG).show());
+                    return;
                 }
+                autoDumpQueue(pkg);
             } catch (Throwable t) {
                 mainHandler.post(() -> Toast.makeText(this, "Launch failed: " + t, Toast.LENGTH_LONG).show());
             }
         });
+    }
+
+    /** entries in the pairip_dump.json of a package (0 = no file yet). */
+    private int dumpEntries(String pkg) {
+        try {
+            File f = new File(new File(DUMP_ROOT, pkg), "pairip_dump.json");
+            if (!f.exists()) return 0;
+            String s = new String(java.nio.file.Files.readAllBytes(f.toPath()),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            int c = 0, i = 0;
+            while ((i = s.indexOf("\"type\"", i)) >= 0) {
+                c++;
+                i += 6;
+            }
+            return c;
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /**
+     * Auto dump queue: the container app usually dies early (PairIP anti-tamper), so relaunch it
+     * in rounds - each round adds the classes it reached to the dump. Runs on the executor.
+     */
+    private void autoDumpQueue(String pkg) {
+        final int rounds = 5;
+        int last = -1;
+        for (int round = 1; round <= rounds; round++) {
+            try {
+                Thread.sleep(15000);
+            } catch (InterruptedException ignored) {
+            }
+            int entries = dumpEntries(pkg);
+            log("auto dump round " + round + "/" + rounds + ": entries=" + entries);
+            final int r = round, e = entries;
+            mainHandler.post(() -> Toast.makeText(this,
+                    "Auto dump " + r + "/" + rounds + " · entries " + e, Toast.LENGTH_SHORT).show());
+            if (entries > last) last = entries;
+            else if (round >= 2) break; // no growth -> the app dies at the same point
+            try {
+                BlackBoxCore.get().stopPackage(pkg, 0);
+                BlackBoxCore.get().launchApk(pkg, 0);
+            } catch (Throwable ignored) {
+            }
+        }
+        final int total = dumpEntries(pkg);
+        log("auto dump finished: entries=" + total);
+        mainHandler.post(() -> Toast.makeText(this,
+                "Auto dump finished · entries " + total, Toast.LENGTH_LONG).show());
     }
 
     private void uninstallVirtual(AppRow row) {

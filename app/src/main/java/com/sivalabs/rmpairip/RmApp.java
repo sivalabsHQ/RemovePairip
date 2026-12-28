@@ -55,10 +55,10 @@ public class RmApp extends BoxApplication {
                         }
                     } catch (Throwable ignored) {
                     }
-                    if (++n < 18) h.postDelayed(this, 5000);
+                    if (++n < 45) h.postDelayed(this, 2000);
                 }
             };
-            h.postDelayed(r, 5000);
+            h.postDelayed(r, 2000);
         } catch (Throwable ignored) {
         }
     }

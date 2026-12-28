@@ -19,4 +19,5 @@
     <string name="install">Install</string>
     <string name="remove">Remove</string>
     <string name="black_box_service_name">:black</string>
+    <string name="app_icon">app icon</string>
 </resources>

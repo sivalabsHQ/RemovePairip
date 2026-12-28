@@ -14,6 +14,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -233,6 +234,7 @@ public class SmaliActivity extends Activity {
             final List<String> labels = new ArrayList<>();
             final List<String> pkgs = new ArrayList<>();
             final List<String> paths = new ArrayList<>();
+            final List<android.graphics.drawable.Drawable> icons = new ArrayList<>();
             try {
                 android.content.pm.PackageManager pm = getPackageManager();
                 Intent q = new Intent(Intent.ACTION_MAIN);
@@ -246,26 +248,69 @@ public class SmaliActivity extends Activity {
                     labels.add(String.valueOf(pm.getApplicationLabel(ai)));
                     pkgs.add(ai.packageName);
                     paths.add(ai.sourceDir);
+                    android.graphics.drawable.Drawable d = null;
+                    try {
+                        d = pm.getApplicationIcon(ai);
+                    } catch (Throwable ignored) {
+                    }
+                    icons.add(d);
                 }
             } catch (Throwable ignored) {
             }
-            mainHandler.post(() -> {
-                if (labels.isEmpty()) {
-                    Toast.makeText(this, "No apps found", Toast.LENGTH_LONG).show();
-                    return;
-                }
-                final String[] arr = labels.toArray(new String[0]);
-                new AlertDialog.Builder(this)
-                        .setTitle("Installed app")
-                        .setItems(arr, (d, which) -> {
-                            List<File> files = new ArrayList<>();
-                            files.add(new File(paths.get(which)));
-                            analyze(files, labels.get(which), pkgs.get(which));
-                        })
-                        .setNegativeButton("Cancel", null)
-                        .show();
-            });
+            mainHandler.post(() -> showInstalledDialog(labels, pkgs, paths, icons));
         });
+    }
+
+    private void showInstalledDialog(final List<String> labels, final List<String> pkgs,
+                                     final List<String> paths,
+                                     final List<android.graphics.drawable.Drawable> icons) {
+        if (labels.isEmpty()) {
+            Toast.makeText(this, "No apps found", Toast.LENGTH_LONG).show();
+            return;
+        }
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(16);
+        list.setPadding(pad, dp(8), pad, dp(8));
+        for (int i = 0; i < labels.size(); i++) {
+            final int idx = i;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(10), 0, dp(10));
+            row.setClickable(true);
+            ImageView icon = new ImageView(this);
+            if (icons.get(i) != null) icon.setImageDrawable(icons.get(i));
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(32), dp(32));
+            ilp.rightMargin = dp(12);
+            row.addView(icon, ilp);
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            TextView tvLabel = new TextView(this);
+            tvLabel.setText(labels.get(i));
+            tvLabel.setTextSize(15);
+            tvLabel.setTextColor(Theme.color(this, R.attr.cText));
+            texts.addView(tvLabel);
+            TextView tvPkg = new TextView(this);
+            tvPkg.setText(pkgs.get(i));
+            tvPkg.setTextSize(11);
+            tvPkg.setTextColor(Theme.color(this, R.attr.cText2));
+            texts.addView(tvPkg);
+            row.addView(texts);
+            row.setOnClickListener(v -> {
+                List<File> files = new ArrayList<>();
+                files.add(new File(paths.get(idx)));
+                analyze(files, labels.get(idx), pkgs.get(idx));
+            });
+            list.addView(row);
+        }
+        ScrollView sv = new ScrollView(this);
+        sv.addView(list);
+        new AlertDialog.Builder(this)
+                .setTitle("Installed app")
+                .setView(sv)
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     @Override
@@ -348,7 +393,7 @@ public class SmaliActivity extends Activity {
             sb.append("\n-- native --\n");
             int n = 0;
             for (Object o : report.nativeHits) {
-                sb.append(String.valueOf(o)).append('\n');
+                sb.append(describeNativeHit(o)).append('\n');
                 if (++n >= 200) break;
             }
         }
@@ -376,6 +421,32 @@ public class SmaliActivity extends Activity {
         } catch (Throwable t) {
             return String.valueOf(o);
         }
+    }
+
+    private String field(Object o, String name) {
+        try {
+            java.lang.reflect.Field f = o.getClass().getField(name);
+            Object v = f.get(o);
+            return v == null ? "" : String.valueOf(v);
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private String describeNativeHit(Object o) {
+        String badge = field(o, "badge");
+        String title = field(o, "title");
+        String symbol = field(o, "symbolName");
+        String so = field(o, "soBaseName");
+        String loc = field(o, "locationHint");
+        StringBuilder sb = new StringBuilder();
+        sb.append("[").append(badge.isEmpty() ? "native" : badge).append("] ");
+        if (!title.isEmpty()) sb.append(title).append("  ");
+        if (!symbol.isEmpty()) sb.append(symbol).append("  ");
+        if (!so.isEmpty()) sb.append("(").append(so).append(")  ");
+        if (!loc.isEmpty()) sb.append(loc);
+        if (sb.length() == 0) sb.append(String.valueOf(o));
+        return sb.toString();
     }
 
     private void showReport() {

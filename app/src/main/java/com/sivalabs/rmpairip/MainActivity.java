@@ -434,11 +434,46 @@ public class MainActivity extends Activity {
                     mainHandler.post(() -> Toast.makeText(this, "Libs: " + libInfo, Toast.LENGTH_LONG).show());
                     mainHandler.post(() -> updateLoading(90, "Launching app in container..."));
                     BlackBoxCore.get().stopPackage(p, 0);
-                    final boolean launched = BlackBoxCore.get().launchApk(p, 0);
+                    android.content.Intent li = null;
+                    try {
+                        li = BlackBoxCore.getBPackageManager().getLaunchIntentForPackage(p, 0);
+                    } catch (Throwable ignored) {
+                    }
+                    boolean launched = false;
+                    String how = "launchIntent=null";
+                    if (li != null) {
+                        try {
+                            BlackBoxCore.get().startActivity(li, 0);
+                            launched = true;
+                            how = "launchIntent=ok";
+                        } catch (Throwable t) {
+                            how = "startActivity error: " + t;
+                        }
+                    } else {
+                        // no launcher intent from the virtual package manager -> build one from the APK manifest
+                        try {
+                            PackageInfo api = getPackageManager().getPackageArchiveInfo(
+                                    apkToInstall.getAbsolutePath(), PackageManager.GET_ACTIVITIES);
+                            if (api != null && api.activities != null && api.activities.length > 0) {
+                                android.content.Intent i2 = new android.content.Intent(android.content.Intent.ACTION_MAIN);
+                                i2.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+                                i2.setClassName(p, api.activities[0].name);
+                                BlackBoxCore.get().startActivity(i2, 0);
+                                launched = true;
+                                how = "fallback activity=" + api.activities[0].name;
+                            } else {
+                                how = "no activities in apk manifest";
+                            }
+                        } catch (Throwable t) {
+                            how = "fallback error: " + t;
+                        }
+                    }
+                    final boolean launchedF = launched;
+                    final String howF = how;
                     final boolean inst = BlackBoxCore.get().isInstalled(p, 0);
                     mainHandler.post(() -> {
                         hideLoading();
-                        Toast.makeText(this, "launchApk=" + launched + " installed=" + inst
+                        Toast.makeText(this, "launched=" + launchedF + " installed=" + inst + " " + howF
                                 + " - checking container log...", Toast.LENGTH_LONG).show();
                     });
                     showContainerLog(5000);

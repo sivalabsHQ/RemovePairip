@@ -111,6 +111,7 @@ public class MainActivity extends Activity {
     private TextView loadingPercentView;
     private ProgressBar loadingBar;
     private TextView tvEmpty;
+    private TextView tvAppCount;
     private TextView tvGmsLabel;
     private TextView tvReportsLabel;
     private AppAdapter adapter;
@@ -128,6 +129,7 @@ public class MainActivity extends Activity {
         loadingPercentView = findViewById(R.id.tvLoadPercent);
         loadingBar = findViewById(R.id.loadingBar);
         tvEmpty = findViewById(R.id.tvEmpty);
+        tvAppCount = findViewById(R.id.tvAppCount);
         tvGmsLabel = findViewById(R.id.btnGms).findViewById(R.id.tvGmsLabel);
         tvReportsLabel = findViewById(R.id.tvReportsLabel);
         ListView listApps = findViewById(R.id.listApps);
@@ -780,6 +782,9 @@ public class MainActivity extends Activity {
                 rows.clear();
                 rows.addAll(loaded);
                 tvEmpty.setVisibility(rows.isEmpty() ? View.VISIBLE : View.GONE);
+                if (tvAppCount != null) {
+                    tvAppCount.setText(rows.isEmpty() ? "" : rows.size() + (rows.size() == 1 ? " app" : " apps"));
+                }
                 if (rows.isEmpty()) {
                     tvEmpty.setText("No PairIP apps found on your phone.");
                 }

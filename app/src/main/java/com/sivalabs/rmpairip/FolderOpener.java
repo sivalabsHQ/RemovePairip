@@ -46,12 +46,19 @@ public final class FolderOpener {
             if (r != null) handlers.addAll(r);
         } catch (Throwable ignored) {
         }
-        if (handlers.isEmpty()) {
-            try {
-                List<ResolveInfo> r = pm.queryIntentActivities(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 0);
-                if (r != null) handlers.addAll(r);
-            } catch (Throwable ignored) {
+        // also list the installed file managers (OPEN_DOCUMENT_TREE handlers) not already there
+        try {
+            List<ResolveInfo> r = pm.queryIntentActivities(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 0);
+            if (r != null) {
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                for (ResolveInfo ri : handlers) {
+                    if (ri.activityInfo != null) seen.add(ri.activityInfo.packageName);
+                }
+                for (ResolveInfo ri : r) {
+                    if (ri.activityInfo != null && seen.add(ri.activityInfo.packageName)) handlers.add(ri);
+                }
             }
+        } catch (Throwable ignored) {
         }
 
         LinearLayout root = new LinearLayout(a);

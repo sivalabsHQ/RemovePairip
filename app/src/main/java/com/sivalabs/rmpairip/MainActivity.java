@@ -1134,6 +1134,13 @@ public class MainActivity extends Activity {
             android.content.SharedPreferences sp = getSharedPreferences("rmpairip_fix", MODE_PRIVATE);
             if (sp.getBoolean("install_seen", false)) return;
             sp.edit().putBoolean("install_seen", true).apply();
+            // a fresh install starts with a clean log: drop the old rmpairip.log
+            try {
+                AppLog.clear(this);
+                new File(getFilesDir(), "rmpairip.log").delete();
+            } catch (Throwable ignored) {
+            }
+            log("fresh install: old log cleared");
             final File root = new File(android.os.Environment.getExternalStorageDirectory(), "sivalabs");
             if (!root.exists()) return;
             final int n = countFiles(root);

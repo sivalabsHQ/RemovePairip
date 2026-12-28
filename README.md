@@ -304,7 +304,7 @@ instead of moving).
   components after the patch (sjshb57 Pairip-Patches step).
 
 
-## Frida bypass for PairIP anti-tamper
+## Frida bypass for PairIP anti-tamper (REMOVED - see note)
 
 `assets/pairip_bypass.js` is bundled from "Bypassing Pairip VM Protection on Android"
 (Farman Ullah Marwat, Medium). It is exported to `/storage/emulated/0/sivalabs/frida/` by the
@@ -327,3 +327,17 @@ frida -H 127.0.0.1:27043 -F <pkg> -l pairip_bypass.js      # terminal 1
 python capture_pairip.py -H 127.0.0.1:27043 -p <pkg> -c junk_classes_<pkg>.txt -o pairip.json
 ```
 Then copy `pairip.json` to `sivalabs/pairip/<pkg>/pairip_dump.json` and use Dumps -> Patch APK.
+
+
+### Frida logic removed
+
+The Frida pill / frida-server asset / capture_pairip.py / pairip_bypass.js were removed
+(commit "refactor: remove the Frida logic"). Reason: there is no frida Python wheel for
+Android 32-bit (armv7) - `pip install frida==16.7.19` fails to build on Termux arm32 - so the
+Frida path could not work on the 32-bit device it was added for.
+
+32-bit dump now uses the bundled **PairipJNI self-dumper** (`libpairipjni.so`, armeabi-v7a +
+arm64-v8a + x86/x86_64 builds): loaded in our process, it polls until the PairIP VM populates
+the junk classes and writes a json to `/storage/emulated/0/MT2/dictionary/`;
+`PairipJniDump.collect()` copies the newest file to `sivalabs/pairip/<pkg>/pairip_dump.json`.
+`JunkClasses` keeps the junk class name scan (used by JavaDump).

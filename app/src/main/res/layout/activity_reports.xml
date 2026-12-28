@@ -27,7 +27,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
-            android:text="@string/saved_reports"
+            android:text="@string/dumps"
             android:textColor="@color/text_primary"
             android:textSize="22sp" />
     </FrameLayout>
@@ -57,7 +57,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="No saved reports yet"
+            android:text="No dumps yet"
             android:textColor="@color/text_primary"
             android:textSize="16sp"
             android:fontFamily="sans-serif-medium" />
@@ -68,7 +68,7 @@
             android:layout_marginTop="6dp"
             android:gravity="center"
             android:lineSpacingExtra="3dp"
-            android:text="Inspect an installed app or pick an APK, then tap Save Report to keep it here."
+            android:text="PairIP Dumper-oda /storage/emulated/0/Pairip/ folder-la irukura pairip_dump.json files inga varum."
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
     </LinearLayout>

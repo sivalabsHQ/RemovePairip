@@ -78,7 +78,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:fontFamily="sans-serif-medium"
-                android:text="@string/copy_path"
+                android:text="@string/edit_json_path"
                 android:textColor="@color/accent_purple"
                 android:textSize="14sp" />
         </LinearLayout>
@@ -95,7 +95,7 @@
             android:minWidth="92dp"
             android:paddingStart="24dp"
             android:paddingEnd="24dp"
-            android:text="@string/view"
+            android:text="@string/patch"
             android:textColor="#FFFFFF"
             android:textSize="15sp" />
     </LinearLayout>

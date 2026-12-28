@@ -11,4 +11,11 @@
     <string name="view">View</string>
     <string name="save_report">Save Report</string>
     <string name="share_json">Share JSON</string>
+    <string name="uninstall_gms">Uninstall GMS</string>
+    <string name="install_gms">Install GMS</string>
+    <string name="dumps">Dumps</string>
+    <string name="edit_json_path">Edit JSON Path</string>
+    <string name="patch">Patch</string>
+    <string name="install">Install</string>
+    <string name="remove">Remove</string>
 </resources>

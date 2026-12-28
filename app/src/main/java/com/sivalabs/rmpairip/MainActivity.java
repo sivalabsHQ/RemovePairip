@@ -5,13 +5,12 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.database.Cursor;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
-import android.provider.OpenableColumns;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -23,9 +22,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -33,31 +29,38 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.zip.ZipFile;
 
-/** Main screen listing installed user apps with Pick APK and Saved Reports actions. */
+/** Main screen: PairIP apps only, Uninstall/Install GMS pill, Dumps pill, Install/Remove action. */
 public class MainActivity extends Activity {
 
-    private static final int REQ_PICK_APK = 1001;
+    static final String PAIRIP_APP_CLASS = "com.pairip.application.Application";
+    static final String GMS_PACKAGE = "com.google.android.gms";
+    static final File DUMP_ROOT = new File(Environment.getExternalStorageDirectory(), "Pairip");
 
     static final class AppRow {
         final String appName;
         final String packageName;
         final Drawable icon;
+        final boolean installed;
+        final boolean hasPatch;
 
-        AppRow(String appName, String packageName, Drawable icon) {
+        AppRow(String appName, String packageName, Drawable icon, boolean installed, boolean hasPatch) {
             this.appName = appName;
             this.packageName = packageName;
             this.icon = icon;
+            this.installed = installed;
+            this.hasPatch = hasPatch;
         }
     }
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final List<AppRow> rows = new ArrayList<>();
-    private final Set<String> savedPackages = new HashSet<>();
 
     private ProgressBar progressBar;
     private TextView tvEmpty;
+    private TextView tvGmsLabel;
     private TextView tvReportsLabel;
     private AppAdapter adapter;
 
@@ -68,6 +71,7 @@ public class MainActivity extends Activity {
 
         progressBar = findViewById(R.id.progressBar);
         tvEmpty = findViewById(R.id.tvEmpty);
+        tvGmsLabel = findViewById(R.id.btnGms).findViewById(R.id.tvGmsLabel);
         tvReportsLabel = findViewById(R.id.tvReportsLabel);
         ListView listApps = findViewById(R.id.listApps);
 
@@ -76,24 +80,25 @@ public class MainActivity extends Activity {
 
         listApps.setOnItemClickListener((parent, view, position, id) -> {
             AppRow row = rows.get(position);
-            Intent i = new Intent(MainActivity.this, ReportDetailActivity.class);
-            i.putExtra(ReportDetailActivity.EXTRA_PACKAGE_NAME, row.packageName);
-            startActivity(i);
+            if (row.installed) {
+                uninstallApp(row);
+            } else {
+                installPatched(row);
+            }
         });
 
-        findViewById(R.id.btnPickApk).setOnClickListener(v -> openApkPicker());
-        findViewById(R.id.btnReports).setOnClickListener(v -> {
-            Intent i = new Intent(MainActivity.this, ReportsActivity.class);
-            startActivity(i);
-        });
+        findViewById(R.id.btnGms).setOnClickListener(v -> toggleGms());
+        findViewById(R.id.btnReports).setOnClickListener(v ->
+                startActivity(new Intent(MainActivity.this, ReportsActivity.class)));
 
-        loadInstalledApps();
+        requestAllFilesAccess();
+        loadPairipApps();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        refreshSavedState();
+        loadPairipApps();
     }
 
     @Override
@@ -102,27 +107,50 @@ public class MainActivity extends Activity {
         executor.shutdownNow();
     }
 
-    private void refreshSavedState() {
-        executor.execute(() -> {
-            List<InspectorEngine.SavedReportItem> saved = InspectorEngine.listSavedReports(this);
-            Set<String> pkgs = new HashSet<>();
-            for (InspectorEngine.SavedReportItem item : saved) {
-                pkgs.add(item.packageName);
+    private void requestAllFilesAccess() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+                Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(i);
             }
-            mainHandler.post(() -> {
-                savedPackages.clear();
-                savedPackages.addAll(pkgs);
-                tvReportsLabel.setText(pkgs.isEmpty()
-                        ? getString(R.string.reports)
-                        : getString(R.string.reports) + " (" + pkgs.size() + ")");
-                adapter.notifyDataSetChanged();
-            });
-        });
+        } catch (Exception ignored) {
+        }
     }
 
-    private void loadInstalledApps() {
+    private void toggleGms() {
+        boolean gmsInstalled = isInstalled(GMS_PACKAGE);
+        if (gmsInstalled) {
+            Toast.makeText(this, "Uninstalling GMS...", Toast.LENGTH_SHORT).show();
+            Intent i = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + GMS_PACKAGE));
+            try {
+                startActivity(i);
+            } catch (Exception ex) {
+                Toast.makeText(this, "Uninstall failed: " + ex.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        } else {
+            Toast.makeText(this, "Install GMS from Play Store", Toast.LENGTH_SHORT).show();
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + GMS_PACKAGE)));
+            } catch (Exception ex) {
+                Toast.makeText(this, "No Play Store", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    private boolean isInstalled(String pkg) {
+        try {
+            getPackageManager().getApplicationInfo(pkg, 0);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void loadPairipApps() {
         progressBar.setVisibility(View.VISIBLE);
         tvEmpty.setVisibility(View.GONE);
+
         executor.execute(() -> {
             PackageManager pm = getPackageManager();
             Intent query = new Intent(Intent.ACTION_MAIN);
@@ -143,91 +171,96 @@ public class MainActivity extends Activity {
                 boolean isUpdatedSystem = (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0;
                 if (isSystem && !isUpdatedSystem) continue;
 
+                if (!isPairipApp(pm, ai)) continue;
+
                 CharSequence label = pm.getApplicationLabel(ai);
                 String name = label != null ? label.toString() : pkg;
                 Drawable icon = pm.getApplicationIcon(ai);
-                loaded.add(new AppRow(name, pkg, icon));
+                boolean hasPatch = findPatchedApk(pkg) != null;
+                loaded.add(new AppRow(name, pkg, icon, true, hasPatch));
+            }
+
+            // packages that have a dump folder but are not installed -> Install
+            File root = DUMP_ROOT;
+            File[] dirs = root.listFiles();
+            if (dirs != null) {
+                for (File d : dirs) {
+                    if (!d.isDirectory()) continue;
+                    String pkg = d.getName();
+                    if (pkg.equals(selfPkg) || seen.contains(pkg)) continue;
+                    File patched = findPatchedApk(pkg);
+                    if (patched == null) continue;
+                    seen.add(pkg);
+                    loaded.add(new AppRow(pkg, pkg, null, false, true));
+                }
             }
 
             Collections.sort(loaded, (a, b) -> a.appName.compareToIgnoreCase(b.appName));
+
+            boolean gmsInstalled = isInstalled(GMS_PACKAGE);
 
             mainHandler.post(() -> {
                 progressBar.setVisibility(View.GONE);
                 rows.clear();
                 rows.addAll(loaded);
                 tvEmpty.setVisibility(rows.isEmpty() ? View.VISIBLE : View.GONE);
+                if (rows.isEmpty()) {
+                    tvEmpty.setText("No PairIP apps found on your phone.");
+                }
+                tvGmsLabel.setText(gmsInstalled ? R.string.uninstall_gms : R.string.install_gms);
                 adapter.notifyDataSetChanged();
-                refreshSavedState();
             });
         });
     }
 
-    private void openApkPicker() {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("*/*");
-        String[] mimes = new String[]{
-                "application/vnd.android.package-archive",
-                "application/octet-stream",
-                "*/*"
-        };
-        intent.putExtra(Intent.EXTRA_MIME_TYPES, mimes);
-        try {
-            startActivityForResult(intent, REQ_PICK_APK);
-        } catch (Exception e) {
-            Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_PICK_APK || resultCode != RESULT_OK || data == null || data.getData() == null) {
-            return;
-        }
-        Uri uri = data.getData();
-        String displayName = queryDisplayName(uri);
-        Toast.makeText(this, "Reading APK...", Toast.LENGTH_SHORT).show();
-        executor.execute(() -> {
-            try {
-                File cacheApk = new File(getCacheDir(), "picked_" + System.currentTimeMillis() + ".apk");
-                try (InputStream in = getContentResolver().openInputStream(uri);
-                     OutputStream out = new FileOutputStream(cacheApk)) {
-                    if (in == null) throw new IllegalStateException("Cannot open file stream");
-                    byte[] buf = new byte[65536];
-                    int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                }
-                mainHandler.post(() -> {
-                    Intent i = new Intent(MainActivity.this, ReportDetailActivity.class);
-                    i.putExtra(ReportDetailActivity.EXTRA_APK_PATH, cacheApk.getAbsolutePath());
-                    i.putExtra(ReportDetailActivity.EXTRA_DISPLAY_NAME, displayName);
-                    startActivity(i);
-                });
-            } catch (Exception ex) {
-                mainHandler.post(() ->
-                        Toast.makeText(MainActivity.this, "Failed to read APK: " + ex.getMessage(), Toast.LENGTH_LONG).show()
-                );
-            }
-        });
-    }
-
-    private String queryDisplayName(Uri uri) {
-        Cursor c = null;
-        try {
-            c = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
-            if (c != null && c.moveToFirst()) {
-                int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                if (idx >= 0) {
-                    String name = c.getString(idx);
-                    if (name != null && !name.trim().isEmpty()) return name;
-                }
+    /** PairIP app = application class com.pairip.application.Application, or libpairipcore.so in the APK. */
+    private boolean isPairipApp(PackageManager pm, ApplicationInfo ai) {
+        if (PAIRIP_APP_CLASS.equals(ai.className)) return true;
+        try (ZipFile z = new ZipFile(ai.sourceDir)) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> en = z.entries();
+            while (en.hasMoreElements()) {
+                String n = en.nextElement().getName();
+                if (n.endsWith("libpairipcore.so")) return true;
             }
         } catch (Exception ignored) {
-        } finally {
-            if (c != null) c.close();
         }
-        return "selected.apk";
+        return false;
+    }
+
+    private File findPatchedApk(String pkg) {
+        File dir = new File(DUMP_ROOT, pkg);
+        File[] files = dir.listFiles();
+        if (files == null) return null;
+        for (File f : files) {
+            if (f.getName().endsWith("_patched.apk")) return f;
+        }
+        return null;
+    }
+
+    private void uninstallApp(AppRow row) {
+        Toast.makeText(this, "Removing " + row.appName, Toast.LENGTH_SHORT).show();
+        try {
+            startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + row.packageName)));
+        } catch (Exception ex) {
+            Toast.makeText(this, "Uninstall failed: " + ex.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void installPatched(AppRow row) {
+        File apk = findPatchedApk(row.packageName);
+        if (apk == null) {
+            Toast.makeText(this, "No patched APK yet", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            Uri uri = ApkProvider.uriFor(apk);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception ex) {
+            Toast.makeText(this, "Install failed: " + ex.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
 
     private final class AppAdapter extends BaseAdapter {
@@ -262,14 +295,13 @@ public class MainActivity extends Activity {
             AppRow row = rows.get(position);
             vh.tvAppName.setText(row.appName);
             vh.tvPackageName.setText(row.packageName);
-            vh.imgAppIcon.setImageDrawable(row.icon);
+            if (row.icon != null) vh.imgAppIcon.setImageDrawable(row.icon);
 
-            boolean isSaved = savedPackages.contains(row.packageName);
-            if (isSaved) {
-                vh.tvAction.setText(R.string.saved);
-                vh.tvAction.setTextColor(getColor(R.color.accent_purple));
+            if (row.installed) {
+                vh.tvAction.setText(R.string.remove);
+                vh.tvAction.setTextColor(getColor(R.color.status_red));
             } else {
-                vh.tvAction.setText(R.string.inspect);
+                vh.tvAction.setText(R.string.install);
                 vh.tvAction.setTextColor(getColor(R.color.status_green));
             }
             return convertView;

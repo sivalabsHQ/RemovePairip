@@ -2,40 +2,57 @@ package com.sivalabs.rmpairip;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ClipData;
-import android.content.ClipboardManager;
-import android.content.Context;
 import android.content.Intent;
-import android.graphics.Typeface;
+import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.SpannableStringBuilder;
-import android.text.Spanned;
-import android.text.style.StyleSpan;
+import android.text.InputType;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.EditText;
 import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Screen displaying saved read-only JSON inspection reports in soft lavender cards. */
+/** Pairip Dumps screen: lists /storage/emulated/0/Pairip/<pkg>/pairip_dump.json with Edit JSON Path + Patch. */
 public class ReportsActivity extends Activity {
+
+    static final File DUMP_ROOT = new File(Environment.getExternalStorageDirectory(), "Pairip");
+    private static final int REQ_DONOR = 3001;
+
+    static final class DumpItem {
+        final String packageName;
+        String appName;
+        String jsonPath;
+
+        DumpItem(String packageName, String appName, String jsonPath) {
+            this.packageName = packageName;
+            this.appName = appName;
+            this.jsonPath = jsonPath;
+        }
+    }
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final List<InspectorEngine.SavedReportItem> items = new ArrayList<>();
+    private final List<DumpItem> items = new ArrayList<>();
 
     private View emptyContainer;
-    private ReportsAdapter adapter;
+    private DumpsAdapter adapter;
+    private DumpItem pendingPatch;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -46,14 +63,14 @@ public class ReportsActivity extends Activity {
         emptyContainer = findViewById(R.id.emptyContainer);
 
         ListView listReports = findViewById(R.id.listReports);
-        adapter = new ReportsAdapter();
+        adapter = new DumpsAdapter();
         listReports.setAdapter(adapter);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        loadReports();
+        loadDumps();
     }
 
     @Override
@@ -62,9 +79,31 @@ public class ReportsActivity extends Activity {
         executor.shutdownNow();
     }
 
-    private void loadReports() {
+    private SharedPreferences prefs() {
+        return getSharedPreferences("dumps", MODE_PRIVATE);
+    }
+
+    private void loadDumps() {
         executor.execute(() -> {
-            List<InspectorEngine.SavedReportItem> loaded = InspectorEngine.listSavedReports(this);
+            List<DumpItem> loaded = new ArrayList<>();
+            File[] dirs = DUMP_ROOT.listFiles();
+            if (dirs != null) {
+                for (File d : dirs) {
+                    if (!d.isDirectory()) continue;
+                    String pkg = d.getName();
+                    File json = new File(d, "pairip_dump.json");
+                    if (!json.exists()) continue;
+                    String path = prefs().getString("json_" + pkg, json.getAbsolutePath());
+                    String name = pkg;
+                    try {
+                        CharSequence label = getPackageManager().getApplicationLabel(
+                                getPackageManager().getApplicationInfo(pkg, 0));
+                        if (label != null) name = label.toString();
+                    } catch (Exception ignored) {
+                    }
+                    loaded.add(new DumpItem(pkg, name, path));
+                }
+            }
             mainHandler.post(() -> {
                 items.clear();
                 items.addAll(loaded);
@@ -74,41 +113,65 @@ public class ReportsActivity extends Activity {
         });
     }
 
-    private void copyPath(String path) {
-        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        if (cm != null) {
-            cm.setPrimaryClip(ClipData.newPlainText("Report Path", path));
-            Toast.makeText(this, "Report path copied", Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    private void confirmDelete(InspectorEngine.SavedReportItem item) {
+    private void editJsonPath(DumpItem item) {
+        EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT);
+        et.setText(item.jsonPath);
         new AlertDialog.Builder(this)
-                .setTitle("Delete report?")
-                .setMessage("Remove saved report for " + item.appName + "?")
-                .setPositiveButton("Delete", (d, w) -> executor.execute(() -> {
-                    File dir = item.file.getParentFile();
-                    //noinspection ResultOfMethodCallIgnored
-                    item.file.delete();
-                    if (dir != null && dir.isDirectory()) {
-                        //noinspection ResultOfMethodCallIgnored
-                        dir.delete();
-                    }
-                    mainHandler.post(this::loadReports);
-                }))
+                .setTitle(getString(R.string.edit_json_path))
+                .setView(et)
+                .setPositiveButton("Save", (d, w) -> {
+                    item.jsonPath = et.getText().toString().trim();
+                    prefs().edit().putString("json_" + item.packageName, item.jsonPath).apply();
+                    adapter.notifyDataSetChanged();
+                })
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
-    private CharSequence boldPrefix(String label, String value) {
-        SpannableStringBuilder sb = new SpannableStringBuilder();
-        sb.append(label);
-        sb.setSpan(new StyleSpan(Typeface.BOLD), 0, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        sb.append(value);
-        return sb;
+    private void patch(DumpItem item) {
+        pendingPatch = item;
+        new AlertDialog.Builder(this)
+                .setTitle("Patch " + item.appName)
+                .setMessage("Lib patch: pick a donor APK (built with the same SDKs) to replace the .so libs.\n\nFull PairIP dex/translation patch is not included in this build yet.")
+                .setPositiveButton("Pick donor APK", (d, w) -> {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    startActivityForResult(i, REQ_DONOR);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
-    private final class ReportsAdapter extends BaseAdapter {
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_DONOR || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        if (pendingPatch == null) return;
+        final DumpItem item = pendingPatch;
+        final Uri uri = data.getData();
+        Toast.makeText(this, "Patching...", Toast.LENGTH_SHORT).show();
+        executor.execute(() -> {
+            try {
+                File donor = new File(getCacheDir(), "donor.apk");
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     OutputStream os = new FileOutputStream(donor)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while (in != null && (n = in.read(buf)) > 0) os.write(buf, 0, n);
+                }
+                File target = new File(getPackageManager().getApplicationInfo(item.packageName, 0).sourceDir);
+                File out = new File(DUMP_ROOT, item.packageName + "/" + item.packageName + "_patched.apk");
+                String summary = ApkLogic.patchLibs(target, donor, out);
+                mainHandler.post(() -> Toast.makeText(this, summary, Toast.LENGTH_LONG).show());
+            } catch (Exception ex) {
+                mainHandler.post(() -> Toast.makeText(this, "Patch failed: " + ex.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
+    private final class DumpsAdapter extends BaseAdapter {
 
         @Override
         public int getCount() {
@@ -127,47 +190,26 @@ public class ReportsActivity extends Activity {
 
         @Override
         public View getView(int position, View convertView, ViewGroup parent) {
-            ViewHolder vh;
             if (convertView == null) {
                 convertView = LayoutInflater.from(ReportsActivity.this)
                         .inflate(R.layout.item_report_card, parent, false);
-                vh = new ViewHolder(convertView);
-                convertView.setTag(vh);
-            } else {
-                vh = (ViewHolder) convertView.getTag();
             }
+            DumpItem item = items.get(position);
+            TextView tvName = convertView.findViewById(R.id.tvReportAppName);
+            TextView tvPkg = convertView.findViewById(R.id.tvReportPackage);
+            TextView tvPath = convertView.findViewById(R.id.tvReportPath);
+            View btnDelete = convertView.findViewById(R.id.btnDeleteReport);
+            View btnEdit = convertView.findViewById(R.id.btnCopyPath);
+            View btnPatch = convertView.findViewById(R.id.btnViewReport);
 
-            InspectorEngine.SavedReportItem item = items.get(position);
-            vh.tvAppName.setText(boldPrefix("App Name : ", item.appName));
-            vh.tvPackage.setText("Package : " + item.packageName);
-            vh.tvPath.setText("Report Path : " + item.file.getAbsolutePath());
+            tvName.setText("App Name : " + item.appName);
+            tvPkg.setText("Package : " + item.packageName);
+            tvPath.setText("Json Path : " + item.jsonPath);
 
-            vh.btnCopyPath.setOnClickListener(v -> copyPath(item.file.getAbsolutePath()));
-            vh.btnDelete.setOnClickListener(v -> confirmDelete(item));
-            vh.btnView.setOnClickListener(v -> {
-                Intent i = new Intent(ReportsActivity.this, ReportDetailActivity.class);
-                i.putExtra(ReportDetailActivity.EXTRA_REPORT_PATH, item.file.getAbsolutePath());
-                startActivity(i);
-            });
+            btnDelete.setOnClickListener(v -> Toast.makeText(ReportsActivity.this, "Use MT Manager to delete", Toast.LENGTH_SHORT).show());
+            btnEdit.setOnClickListener(v -> editJsonPath(item));
+            btnPatch.setOnClickListener(v -> patch(item));
             return convertView;
-        }
-    }
-
-    private static final class ViewHolder {
-        final TextView tvAppName;
-        final TextView tvPackage;
-        final TextView tvPath;
-        final View btnCopyPath;
-        final View btnDelete;
-        final View btnView;
-
-        ViewHolder(View v) {
-            tvAppName = v.findViewById(R.id.tvReportAppName);
-            tvPackage = v.findViewById(R.id.tvReportPackage);
-            tvPath = v.findViewById(R.id.tvReportPath);
-            btnCopyPath = v.findViewById(R.id.btnCopyPath);
-            btnDelete = v.findViewById(R.id.btnDeleteReport);
-            btnView = v.findViewById(R.id.btnViewReport);
         }
     }
 }

@@ -28,7 +28,7 @@
         android:orientation="horizontal">
 
         <LinearLayout
-            android:id="@+id/btnPickApk"
+            android:id="@+id/btnGms"
             android:layout_width="0dp"
             android:layout_height="46dp"
             android:layout_marginEnd="6dp"
@@ -48,10 +48,11 @@
                 android:src="@drawable/ic_plus_circle" />
 
             <TextView
+                android:id="@+id/tvGmsLabel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
-                android:text="@string/pick_apk"
+                android:text="@string/uninstall_gms"
                 android:textColor="@color/text_primary"
                 android:textSize="15sp"
                 android:fontFamily="sans-serif-medium" />

@@ -271,3 +271,34 @@ the result dialog shows "PairIP: N VMRunner call(s) left un-restored" (0 = compl
 Also: `UninstallCleanupReceiver` was removed - nothing in the app deletes `pairip_dump.json`
 or the patched APK anymore (the Dumps trash button only hides the row, legacy migration copies
 instead of moving).
+
+
+## Recent additions (post-patch pipeline + UX)
+
+- **Permission guard** - `ManifestCleanup.ensureInternet`: a patched manifest that lost
+  `android.permission.INTERNET` gets it back (RevenueCat's `PurchasesFactory.hasPermission` ->
+  `checkCallingOrSelfPermission` throws "Purchases requires INTERNET permission." otherwise).
+- **Crash logger** - `RmApp.installCrashLogger()` writes uncaught exceptions of the virtual app
+  (`CRASH <thread>: <exception>` + frames) into `rmpairip.log`. A native crash (SIGSEGV) leaves
+  no line - the container app died in native code.
+- **Dump path fix** - the dumper writes `/storage/emulated/0/Pairip/<pkg>/pairip_dump.json`;
+  `dumpEntries()` now reads that legacy path too and copies it to `sivalabs/pairip/<pkg>/`
+  (before, every auto-dump round said `entries=0` even though the JSON was there).
+- **Dump resume** - the pending package is kept in prefs; after a native crash kills the process
+  the queue continues on the next start (max 3 restarts, log `resume dump after restart: <pkg>`).
+- **Root phone needed** - a dump that ends with 0 entries on a 64-bit phone marks the row
+  `PairIP VM · root phone needed` (prefs `rootneed`) and shows a dialog: the app's PairIP
+  anti-tamper kills the container, a rooted phone + Frida capture is needed.
+- **Fresh install cleanup** - a reinstall wipes our prefs, so on the first start the old
+  `rmpairip.log` is cleared and a dialog offers to delete the old `/storage/emulated/0/sivalabs/`
+  folder (dumps + patched APKs). Uninstall-time cleanup is impossible without root.
+- **Dumps Delete pill** - removes the row from the list only (JSON + patched APK stay on disk);
+  a hidden row returns when a newer dump is written.
+- **BlackBox logcat stub** - `BlackBoxCore.startLogcat()` in `classes2.dex` is `return-void`
+  (it wrote `Download/com.sivalabs.rmpairip_logcat.txt` on every start).
+- **ELF32 neutralize** - `PairipLibFix.neutralize` handles armeabi-v7a too: `DT_INIT_ARRAYSZ = 0`
+  and an ARM/Thumb `JNI_OnLoad` stub (`movw r0,#6; movt r0,#1; bx lr`).
+- **Large heap** - `android:largeHeap="true"` + GC between dexes: the in-app dexlib2 rewrite
+  (`VmRunnerStub`) OOMed on a 12k-class APK with the 256 MB heap.
+- **Manifest cleanup** - `ManifestCleanup.clean` drops dangling `com.pairip.licensecheck.*`
+  components after the patch (sjshb57 Pairip-Patches step).

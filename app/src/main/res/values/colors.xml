@@ -1,16 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg_white">#FFFFFF</color>
-    <color name="surface_lavender">#EDE8F5</color>
-    <color name="surface_lavender_soft">#F4F0FA</color>
-    <color name="surface_lavender_stroke">#DDD5EC</color>
-    <color name="surface_chip">#E3DAF2</color>
-    <color name="accent_purple">#5B4597</color>
-    <color name="accent_purple_dark">#47347A</color>
-    <color name="text_primary">#1C1B1F</color>
-    <color name="text_secondary">#5E5B66</color>
-    <color name="status_green">#2E7D32</color>
-    <color name="status_red">#C62828</color>
-    <color name="icon_bg">#FFFFFF</color>
-    <color name="ripple_lavender">#225B4597</color>
+    <color name="bg_white">#0E0B1F</color>
+    <color name="bg_glass_top">#1A1240</color>
+    <color name="bg_glass_bottom">#0B0918</color>
+    <color name="surface_lavender">#2BFFFFFF</color>
+    <color name="surface_lavender_soft">#1FFFFFFF</color>
+    <color name="surface_lavender_stroke">#40FFFFFF</color>
+    <color name="surface_chip">#26FFFFFF</color>
+    <color name="accent_purple">#8B7CF6</color>
+    <color name="accent_purple_dark">#6D5BD0</color>
+    <color name="text_primary">#F5F3FF</color>
+    <color name="text_secondary">#C4BEDF</color>
+    <color name="status_green">#5EE39B</color>
+    <color name="status_red">#FF6B6B</color>
+    <color name="icon_bg">#33FFFFFF</color>
+    <color name="ripple_lavender">#33FFFFFF</color>
 </resources>

@@ -16,6 +16,7 @@ import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.ListView;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -38,6 +39,9 @@ public class ReportsActivity extends Activity {
     private static final int REQ_DONOR = 3001;
     private static final int REQ_APKS = 3002;
     private DumpItem pendingApksItem;
+    private AlertDialog loadingDialog;
+    private TextView loadingMsgView;
+    private ProgressBar loadingBar;
 
     static final class DumpItem {
         final String packageName;
@@ -218,6 +222,102 @@ public class ReportsActivity extends Activity {
                 .show();
     }
 
+    private void showLoading(String title, String msg) {
+        mainHandler.post(() -> {
+            if (loadingDialog != null && loadingDialog.isShowing()) {
+                if (loadingMsgView != null) loadingMsgView.setText(msg);
+                return;
+            }
+            View v = LayoutInflater.from(this).inflate(R.layout.dialog_loading, null);
+            TextView tvTitle = v.findViewById(R.id.tvLoadingTitle);
+            loadingMsgView = v.findViewById(R.id.tvLoadingMsg);
+            loadingBar = v.findViewById(R.id.loadingBar);
+            tvTitle.setText(title);
+            loadingMsgView.setText(msg);
+            loadingDialog = new AlertDialog.Builder(this)
+                    .setView(v)
+                    .setCancelable(false)
+                    .create();
+            try {
+                if (loadingDialog.getWindow() != null) {
+                    loadingDialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+                }
+            } catch (Throwable ignored) {
+            }
+            loadingDialog.show();
+        });
+    }
+
+    private void updateLoading(int percent, String msg) {
+        mainHandler.post(() -> {
+            if (loadingDialog == null || !loadingDialog.isShowing()) return;
+            if (loadingMsgView != null) loadingMsgView.setText(msg + " (" + percent + "%)");
+            if (loadingBar != null) loadingBar.setProgress(percent);
+        });
+    }
+
+    private void hideLoading() {
+        mainHandler.post(() -> {
+            try {
+                if (loadingDialog != null && loadingDialog.isShowing()) loadingDialog.dismiss();
+            } catch (Throwable ignored) {
+            }
+            loadingDialog = null;
+            loadingMsgView = null;
+            loadingBar = null;
+        });
+    }
+
+    private void showResultDialog(File file) {
+        mainHandler.post(() -> {
+            View v = LayoutInflater.from(this).inflate(R.layout.dialog_result, null);
+            TextView tvPath = v.findViewById(R.id.tvResultPath);
+            tvPath.setText(file.getAbsolutePath());
+            TextView btnOpen = v.findViewById(R.id.btnResultOpen);
+            TextView btnClose = v.findViewById(R.id.btnResultClose);
+            AlertDialog dlg = new AlertDialog.Builder(this).setView(v).create();
+            btnClose.setOnClickListener(x -> dlg.dismiss());
+            btnOpen.setOnClickListener(x -> {
+                dlg.dismiss();
+                openLocation(file);
+            });
+            try {
+                if (dlg.getWindow() != null) {
+                    dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+                }
+            } catch (Throwable ignored) {
+            }
+            dlg.show();
+        });
+    }
+
+    /** Open the patched file's folder in the system file manager (DocumentsUI), else the APK itself. */
+    private void openLocation(File file) {
+        try {
+            File parent = file.getParentFile();
+            String rel = "sivalabs/pairip/" + (parent != null ? parent.getName() : "");
+            String docId = "primary:" + rel;
+            Uri dirUri = Uri.parse("content://com.android.externalstorage.documents/document/"
+                    + Uri.encode(docId));
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(dirUri, "vnd.android.document/directory");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(i);
+            return;
+        } catch (Throwable ignored) {
+        }
+        try {
+            Uri apkUri = ApkProvider.uriFor(file);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(apkUri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            return;
+        } catch (Throwable ignored) {
+        }
+        Toast.makeText(this, file.getAbsolutePath(), Toast.LENGTH_LONG).show();
+    }
+
     private void patch(DumpItem item) {
         File outDir = new File(DUMP_ROOT, item.packageName);
         if (!outDir.exists()) outDir.mkdirs();
@@ -227,7 +327,7 @@ public class ReportsActivity extends Activity {
             Toast.makeText(this, "JSON not found: " + item.jsonPath, Toast.LENGTH_LONG).show();
             return;
         }
-        Toast.makeText(this, "Patching " + item.appName + "...", Toast.LENGTH_SHORT).show();
+        showLoading("Patching " + item.appName, "Starting...");
         runPatch(item, item.packageName, null, out, json);
     }
 
@@ -238,21 +338,19 @@ public class ReportsActivity extends Activity {
                         new PairipPatcher.Callback() {
                             @Override
                             public void onProgress(int percent, String message) {
-                                mainHandler.post(() -> Toast.makeText(ReportsActivity.this,
-                                        message + " (" + percent + "%)", Toast.LENGTH_SHORT).show());
+                                updateLoading(percent, message);
                             }
 
                             @Override
                             public void onDone(File file) {
-                                mainHandler.post(() -> {
-                                    Toast.makeText(ReportsActivity.this,
-                                            "Patched: " + file.getName(), Toast.LENGTH_LONG).show();
-                                    loadDumps();
-                                });
+                                hideLoading();
+                                loadDumps();
+                                showResultDialog(file);
                             }
 
                             @Override
                             public void onError(Exception e) {
+                                hideLoading();
                                 String msg = String.valueOf(e == null ? null : e.getMessage());
                                 if (msg.contains("Invalid split APK set") && uri == null) {
                                     mainHandler.post(() -> pickApks(item));
@@ -293,7 +391,7 @@ public class ReportsActivity extends Activity {
             File outDir = new File(DUMP_ROOT, item.packageName);
             if (!outDir.exists()) outDir.mkdirs();
             File out = new File(outDir, item.packageName + "_patched.apk");
-            Toast.makeText(this, "Patching from APKS...", Toast.LENGTH_SHORT).show();
+            showLoading("Patching " + item.appName, "Preparing APKS...");
             runPatch(item, null, data.getData(), out, new File(item.jsonPath));
             return;
         }

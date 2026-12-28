@@ -1,50 +1,157 @@
 # RemovePairip — SivaLabs RM PairIP
 
-Android app (`com.sivalabs.rmpairip`) for the PairIP pipeline: list PairIP apps, run them in
-the BlackBox container, dump `pairip_dump.json`, patch an APK from its `.apks` bundle.
+Android app (`com.sivalabs.rmpairip`) for the PairIP pipeline on a phone: list PairIP apps,
+run them in the BlackBox container, dump `pairip_dump.json`, and patch an APK from its
+`.apks` bundle.
 
-> Use only on apps you own or are authorised to modify.
+> **Use only on apps you own or are authorised to modify.** PairIP is a protection layer; this
+> app exists for reverse-engineering / research on your own software.
 
-## Screens
+Version: `versionCode 1`, `versionName 1.0` · package `com.sivalabs.rmpairip` · signed with the
+debug key (SHA-256 `95d0812072439d8b1b34ca967a996a91125efe64803adbb07e0d79d2f207671b`).
 
-### Main screen (`MainActivity`)
-- Header: app name + **Dark Theme / Light Theme** toggle (theme attrs `?attr/cText` … , saved in prefs)
-- Pills: **Install/Remove GMS** (BlackBox GmsCore) · **Dumps** · **Pick File**
-- PairIP app list (apps with `com.pairip.application.Application`): **Install / Uninstall** (BlackBox
-  container) and row tap = launch in container (`BPackageManager.getLaunchIntentForPackage` →
-  `BlackBoxCore.startActivity`, fallback to the APK's first activity)
-- **Pick File** → `.apks/.apkm/.xapk/.apk` → dialog: **Dump JSON (Container)** / **Patch APK**
-  - Dump: extracts the bundle, installs the original `base.apk` (signature kept), copies the split
-    `.so` files into `BEnvironment.getAppLibDir(pkg)` **and** `BEnvironment.getDataLibDir(pkg, 0)`,
-    launches, then shows the **Container log** dialog (Copy button) 8 s later and a
-    "Dump JSON ready / No dump JSON yet" toast 9 s later
-  - Patch: `PairipPatcher.convertApksToApk(null, uri, out, json, ctx, cb)` with the existing dump JSON
+---
 
-### Dumps screen (`ReportsActivity`)
-- Lists `sivalabs/pairip/<pkg>/pairip_dump.json` (legacy `/Pairip/` is migrated on load)
-- **Change JSON Path** · **Patch APK** (long-press = pick the `.apks` directly) · delete
-- Full-screen glass **loading overlay** (spinner, step text, progress bar, %)
-- Result dialog: **Open Location** (file manager) / **Close**
+## Usage guide
+
+### 1. Install the app
+
+Install `rmpairip-1.0.apk` (arm64-v8a). On first launch allow **All files access** (it stores
+dumps in `/storage/emulated/0/sivalabs/pairip/<package>/`).
+
+### 2. Get a PairIP app onto the phone
+
+**Pick File** (top-right pill) → choose the original `.apks` / `.apkm` / `.xapk` (or a single
+`.apk`) → the app installs it on the phone through the system installer
+(`PackageInstaller` session, base + all splits, original signatures kept) → confirm the
+Android install dialog.
+
+The app then shows up in the PairIP list on the main screen (apps whose application class is
+`com.pairip.application.Application` or that contain `libpairipcore.so`).
+
+### 3. Dump the PairIP data (container)
+
+1. Main list → **Install** (installs the system app into the BlackBox container).
+2. **Tap the row** → the app is launched inside the container (headless) and the dump hook
+   writes the dump.
+3. Open **Dumps** → the entry for the package appears
+   (`sivalabs/pairip/<package>/pairip_dump.json`).
+
+> The PairIP native library kills the process with a SIGSEGV when it detects a modified
+> environment (container hooks, missing splits, repackaged APK). Install from the phone
+> (step 2) so the splits exist — that is the path that works.
+
+### 4. Patch
+
+- **Dumps** → **Patch APK** → choose the original `.apks` file in the file picker
+  (long-press the Patch button also opens the picker).
+- Or **Pick File** → `.apks` → **Patch APK** (uses the existing dump JSON of that package).
+- Progress is shown on the full-screen loading overlay (step text, progress bar, percent).
+- When it finishes: **Patch complete** dialog → **Open Location** (opens
+  `sivalabs/pairip/<package>/` in the file manager) / **Close**.
+- Output: `/storage/emulated/0/sivalabs/pairip/<package>/<package>_patched.apk`.
+
+### Other controls
+
+| Control | What it does |
+| --- | --- |
+| **Install GMS / Remove GMS** | BlackBox `GmsCore.installGApps` / `uninstallGApps` |
+| **Dumps** | Dumps screen (list, Change JSON Path, Patch APK, delete) |
+| **Pick File** | Pick `.apks`/`.apk` and install it on the phone |
+| **Dark Theme / Light Theme** | Theme switch (saved in prefs) |
+| **Install / Uninstall** (row) | BlackBox `installPackageAsUser` / `uninstallPackageAsUser` |
+| Row tap | Launch the app in the container (`stopPackage` + launch intent) |
+| **Change JSON Path** | Point a dump entry at another `pairip_dump.json` |
+| **Open Location** | Opens the patched file's folder in the file manager |
+
+Dumps written by the old dumper path (`/storage/emulated/0/Pairip/<pkg>/`) are moved to
+`sivalabs/pairip/<pkg>/` automatically when the Dumps screen loads.
+
+---
+
+## What is inside
+
+```
+RemovePairip/
+├── app/
+│   ├── build.gradle.kts
+│   ├── libs/dex/                 classes2..6.dex (BlackBox, patcher, dump hook, deps)
+│   └── src/main/
+│       ├── AndroidManifest.xml
+│       ├── assets/               restoreMethod.dex, empty.jar, junit.jar
+│       ├── java/com/sivalabs/rmpairip/
+│       │   ├── MainActivity.java          PairIP app list, GMS, Pick File, install/launch
+│       │   ├── ReportsActivity.java       Dumps: loading overlay, Patch APK, delete, migrate
+│       │   ├── ReportDetailActivity.java  APK inspection report + PairIP card
+│       │   ├── InspectorEngine.java       manifest / dex / libs / permissions / signature
+│       │   ├── ApkLogic.java              PairIP detect + lib patch (donor)
+│       │   ├── Elf.java / ElfParser.java  DT_NEEDED parser
+│       │   ├── ZipWriter.java             aligned zip writer
+│       │   ├── ApkProvider.java           content:// for the patched APK
+│       │   ├── Theme.java                 dark/light theme switch + ?attr colours
+│       │   ├── ConnectivityFix.java       Android 14/16 connectivity hook fallback
+│       │   └── RmApp.java                 extends dumper BoxApplication + fixes
+│       ├── jniLibs/arm64-v8a/libPairipDumper.so
+│       └── res/ … (glass theme, ?attr colours, layouts, dialogs)
+├── build.gradle.kts / settings.gradle.kts / gradle.properties
+└── README.md
+```
+
+Bundled third-party parts:
+
+- **BlackBox** (dumper's build, with the dump hook) — `classes2.dex`, `libPairipDumper.so`
+- **PairIP patcher** (`PairipPatcher`, `DexPatcher/Translation`, dexlib2, reandroid, guava) — `classes3.dex`
+- **Dump hook** (`BoxApplication`, `DumpManager`, lsparanoid) — `classes4.dex`
+- **Support libs** (`black/*` fake framework, org.jf.util, weishu reflection, androidx.concurrent) — `classes5.dex`
+- **androidx + kotlin + kotlinx** — `classes6.dex`
 
 ## Fixes carried in the app code
 
-- `Theme.java` — dark/light theme switch + theme-attribute colours
-- `ConnectivityFix.java` — wraps BlackBox `IConnectivityManagerProxy.getNetworkInfoForUid` with a
-  fallback NetworkInfo (Android 14/16 `SecurityException`)
-- `RmApp.java` — extends the dumper's `BoxApplication`; installs the connectivity fix and deletes a
-  corrupt `BEnvironment.getSharedUserConf()` once
-- `MainActivity` — container install/launch, split `.so` copy to both lib dirs, container log capture
-  (`logcat -d -t <launch time>`), dump-ready check
+- **Theme**: `Theme.java`, `res/values/attrs.xml` (`cText`, `cCard`, `cAccent` …), `AppTheme` / `AppTheme.Light`
+- **Connectivity**: `ConnectivityFix.java` wraps BlackBox `IConnectivityManagerProxy.getNetworkInfoForUid`
+  with a fallback `NetworkInfo` (Android 14/16 `SecurityException`)
+- **Shared user conf**: `RmApp` deletes a corrupt `BEnvironment.getSharedUserConf()` once
+- **Container install**: original `base.apk` + split `.so` copied into `BEnvironment.getAppLibDir(pkg)`
+  **and** `BEnvironment.getDataLibDir(pkg, 0)` (the app's `nativeLibraryDir` is the first one)
+- **Launch**: `BPackageManager.getLaunchIntentForPackage` → `BlackBoxCore.startActivity`, fallback to the
+  APK's first activity
+- **Install on phone**: split-aware `PackageInstaller` session; handles `STATUS_PENDING_USER_ACTION`
+  (starts the system confirmation dialog) and `STATUS_SUCCESS`
+- **Dumps screen**: legacy `/Pairip/` → `sivalabs/pairip/` migration, full-screen loading overlay,
+  result dialog with Open Location / Close
 
-## Bundled parts (`app/libs/dex`, `app/src/main/jniLibs`)
+## Build notes (no Gradle needed)
 
-- `classes2.dex` — BlackBox (dumper's build, includes the dump hook hooks)
-- `classes3.dex` — PairIP patcher (PairipPatcher, DexPatcher/Translation, dexlib2, reandroid, guava)
-- `classes4.dex` — dump hook (BoxApplication, DumpManager, lsparanoid)
-- `classes5.dex` — `black/*` fake framework + org.jf.util + weishu reflection + androidx.concurrent
-- `classes6.dex` — androidx + kotlin + kotlinx
-- `lib/arm64-v8a/libPairipDumper.so` — BlackBox native lib with the dump hook
+Built with `aapt2` + `javac` + `d8` + `zipalign` + `apksigner` (build-tools 34, android.jar 34):
 
-## Version
+1. `aapt2 compile --dir res -o compiled.zip`
+2. `aapt2 link -o base.apk -I android.jar --manifest AndroidManifest.xml compiled.zip -A assets
+   --stable-ids stable-ids.txt --java gen --min-sdk-version 24 --target-sdk-version 34
+   --version-code 1 --version-name 1.0`
+3. `javac` the app sources + generated `R.java`
+4. `d8 --min-api 24` → `classes.dex`, then add `classes2..6.dex` and
+   `lib/arm64-v8a/libPairipDumper.so`
+5. `zipalign -f -p 4` and `apksigner sign`
 
-`versionCode 1`, `versionName 1.0`.
+`stable-ids.txt` pins the resource IDs BlackBox's baked `R` constants expect:
+
+```
+com.sivalabs.rmpairip:drawable/ic_launcher = 0x7f070091
+com.sivalabs.rmpairip:id/iv_icon = 0x7f0800d3
+com.sivalabs.rmpairip:layout/activity_launcher = 0x7f0b001d
+com.sivalabs.rmpairip:raw/temp = 0x7f0f0000
+com.sivalabs.rmpairip:string/black_box_service_name = 0x7f10001f
+com.sivalabs.rmpairip:style/BTheme = 0x7f11000a
+com.sivalabs.rmpairip:style/LauncherTheme = 0x7f11011f
+com.sivalabs.rmpairip:xml/filepath = 0x7f130000
+```
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+| --- | --- |
+| `Parser apk error` on install | The APK is unsigned/modified — install the original file (Install on Phone keeps the original signature) |
+| `Invalid split APK set` when patching | The installed app has a single APK — the picker asks for the original `.apks` |
+| `ProxyActivity` NPE (`getApplication()` null) | The virtual app's Application failed to start — usually the split `.so` files are missing; use Pick File → Install on Phone, then Install (container) |
+| `libpairipcore.so` SIGSEGV | PairIP's own anti-tamper: it kills the process when the environment is modified (container hooks, missing splits, repackaged APK) |
+| Dumps screen empty | No `pairip_dump.json` in `sivalabs/pairip/<pkg>/` yet — run the dump flow first |

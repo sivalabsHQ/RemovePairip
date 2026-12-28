@@ -144,6 +144,7 @@ public class MainActivity extends Activity {
         });
 
         resumePendingDump();
+        checkFreshInstallCleanup();
 
         TextView btnTheme = findViewById(R.id.btnTheme);
         btnTheme.setText(Theme.isLight(this) ? "Light Theme" : "Dark Theme");
@@ -1122,6 +1123,45 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {
         }
         return legacy;
+    }
+
+    /**
+     * A reinstall wipes our private prefs -> no "install_seen" key. Then offer to clean the old
+     * /storage/emulated/0/sivalabs folder (dumps + patched APKs from the previous install).
+     */
+    private void checkFreshInstallCleanup() {
+        try {
+            android.content.SharedPreferences sp = getSharedPreferences("rmpairip_fix", MODE_PRIVATE);
+            if (sp.getBoolean("install_seen", false)) return;
+            sp.edit().putBoolean("install_seen", true).apply();
+            final File root = new File(android.os.Environment.getExternalStorageDirectory(), "sivalabs");
+            if (!root.exists()) return;
+            final int n = countFiles(root);
+            if (n == 0) return;
+            log("fresh install: old sivalabs folder has " + n + " file(s)");
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Old data found")
+                    .setMessage(root.getAbsolutePath() + "\n\n" + n + " old file(s) from a previous"
+                            + " install (dumps + patched APKs).\n\nDelete them?")
+                    .setPositiveButton("Delete", (d, w) -> executor.execute(() -> {
+                        deleteTree(root);
+                        log("fresh install cleanup: deleted " + root);
+                        mainHandler.post(() -> Toast.makeText(this,
+                                "Old sivalabs folder cleaned", Toast.LENGTH_SHORT).show());
+                    }))
+                    .setNegativeButton("Keep", null)
+                    .show();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static int countFiles(File f) {
+        if (f == null || !f.exists()) return 0;
+        if (f.isFile()) return 1;
+        int n = 0;
+        File[] c = f.listFiles();
+        if (c != null) for (File x : c) n += countFiles(x);
+        return n;
     }
 
     /**

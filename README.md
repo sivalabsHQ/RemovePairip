@@ -27,7 +27,12 @@ dumps in `/storage/emulated/0/sivalabs/pairip/<package>/`).
 Android install dialog.
 
 The app then shows up in the PairIP list on the main screen (apps whose application class is
-`com.pairip.application.Application` or that contain `libpairipcore.so`).
+`com.pairip.application.Application` or that contain `libpairipcore.so`). Each row carries a kind
+marker:
+
+- **PairIP VM** — the APK has `libpairipcore.so` (base or a split) → dumpable / patchable
+- **LicenseCheck only** — PairIP LicenseCheck classes only, no VM → nothing to dump, no patch needed
+  (e.g. Chennai One `in.mobility.cumta`)
 
 ### 3. Dump the PairIP data (container)
 
@@ -110,6 +115,10 @@ Bundled third-party parts:
 - **Theme**: `Theme.java`, `res/values/attrs.xml` (`cText`, `cCard`, `cAccent` …), `AppTheme` / `AppTheme.Light`
 - **Connectivity**: `ConnectivityFix.java` wraps BlackBox `IConnectivityManagerProxy.getNetworkInfoForUid`
   with a fallback `NetworkInfo` (Android 14/16 `SecurityException`)
+- **Location**: `LocationFix.java` wraps `ILocationManagerProxy` (`getLastLocation`, `getLastKnownLocation`, …)
+  → null on failure; plus a runtime `ACCESS_FINE/COARSE_LOCATION` request in `MainActivity`
+- **Broadcast**: `BroadcastFix.java` wraps `IActivityManagerProxy.broadcastIntent*` — retries with user 0
+  (GMS sends `sendBroadcastAsUser(..., -1)` → `INTERACT_ACROSS_USERS` SecurityException)
 - **Shared user conf**: `RmApp` deletes a corrupt `BEnvironment.getSharedUserConf()` once
 - **Container install**: original `base.apk` + split `.so` copied into `BEnvironment.getAppLibDir(pkg)`
   **and** `BEnvironment.getDataLibDir(pkg, 0)` (the app's `nativeLibraryDir` is the first one)
@@ -155,3 +164,5 @@ com.sivalabs.rmpairip:xml/filepath = 0x7f130000
 | `ProxyActivity` NPE (`getApplication()` null) | The virtual app's Application failed to start — usually the split `.so` files are missing; use Pick File → Install on Phone, then Install (container) |
 | `libpairipcore.so` SIGSEGV | PairIP's own anti-tamper: it kills the process when the environment is modified (container hooks, missing splits, repackaged APK) |
 | Dumps screen empty | No `pairip_dump.json` in `sivalabs/pairip/<pkg>/` yet — run the dump flow first |
+| App shows "LicenseCheck only" and no dump JSON | That app uses PairIP LicenseCheck without the VM — there is nothing to dump and no patch needed |
+| GMS crashes with `INTERACT_ACROSS_USERS` / `ACCESS_FINE_LOCATION` | Handled by `BroadcastFix` / `LocationFix` + the runtime location permission request |

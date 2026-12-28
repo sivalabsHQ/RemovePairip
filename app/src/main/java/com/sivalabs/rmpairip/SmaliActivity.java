@@ -640,6 +640,20 @@ public class SmaliActivity extends Activity {
     private void setSelected(Entry e, boolean on) {
         if (e.kind != 2) setBool(e.obj, "autoChecked", on);
         setObj(e.obj, "selectedAction", on ? f(e.obj, "recommendedAction") : null);
+        syncSigKiller();
+    }
+
+    /** report.enableSigKiller = true when any signature (KILL-SIG) hit is selected. */
+    private void syncSigKiller() {
+        if (report == null) return;
+        boolean any = false;
+        for (Entry x : entries()) {
+            if (x.kind == 2 && isSelected(x)) {
+                any = true;
+                break;
+            }
+        }
+        setBool(report, "enableSigKiller", any);
     }
 
     private int hitsCount(ApkAnalyzerEngine.AnalysisReport r) {

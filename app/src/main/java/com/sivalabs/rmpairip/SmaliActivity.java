@@ -130,18 +130,6 @@ public class SmaliActivity extends Activity {
         tlp.leftMargin = dp(6);
         header.addView(title, tlp);
 
-        TextView ver = new TextView(this);
-        ver.setText("v3.26");
-        ver.setTextSize(10);
-        ver.setTextColor(Theme.color(this, R.attr.cText));
-        ver.setBackgroundResource(R.drawable.bg_pill_purple);
-        ver.setPadding(dp(6), dp(2), dp(6), dp(2));
-        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        vlp.leftMargin = dp(4);
-        vlp.rightMargin = dp(6);
-        header.addView(ver, vlp);
-
         TextView btnSig = pill("Signature");
         btnSig.setTextSize(11);
         btnSig.setPadding(dp(10), dp(6), dp(10), dp(6));
@@ -1151,6 +1139,8 @@ public class SmaliActivity extends Activity {
                 : (currentLabel != null ? currentLabel : "smali");
         final File dir = new File(new File(Environment.getExternalStorageDirectory(), "sivalabs/pairip"), name);
         dir.mkdirs();
+        final File exportDir = new File(getCacheDir(), "patched_exports");
+        exportDir.mkdirs();
         final File out = new File(dir, name + "_smalifox.apk");
         progress.setVisibility(View.VISIBLE);
         progress.setProgress(0);
@@ -1158,15 +1148,31 @@ public class SmaliActivity extends Activity {
         AppLog.log(this, "smali patch " + name);
         executor.execute(() -> {
             try {
-                ApkAnalyzerEngine.PatchResult r = ApkAnalyzerEngine.patchAndExport(this, currentFiles, report, out,
-                        status -> mainHandler.post(() -> tvStatus.setText(status)));
+                ApkAnalyzerEngine.PatchResult r = ApkAnalyzerEngine.patchAndExport(this, currentFiles, report,
+                        exportDir, status -> mainHandler.post(() -> tvStatus.setText(status)));
                 mainHandler.post(() -> {
                     progress.setVisibility(View.GONE);
                     if (r != null && r.outputFile != null) {
-                        tvStatus.setText("Patched: " + r.outputFile.getAbsolutePath()
+                        final File produced = r.outputFile;
+                        File finalFile = produced;
+                        try {
+                            if (produced.getAbsolutePath().startsWith(exportDir.getAbsolutePath())) {
+                                try (java.io.InputStream in = new java.io.FileInputStream(produced);
+                                     java.io.OutputStream os = new java.io.FileOutputStream(out)) {
+                                    byte[] buf = new byte[65536];
+                                    int n;
+                                    while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                                }
+                                finalFile = out;
+                                produced.delete();
+                            }
+                        } catch (Throwable t) {
+                            AppLog.log(this, "smali copy output failed: " + t);
+                        }
+                        tvStatus.setText("Patched: " + finalFile.getAbsolutePath()
                                 + "  (methods " + r.patchedMethods + ", dex " + r.patchedDexCount
                                 + ", so " + r.patchedSoCount + ")");
-                        final File outFile = r.outputFile;
+                        final File outFile = finalFile;
                         new AlertDialog.Builder(this)
                                 .setTitle("Patch complete")
                                 .setMessage(outFile.getAbsolutePath()

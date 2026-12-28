@@ -286,55 +286,11 @@ public class ReportsActivity extends Activity {
         });
     }
 
-    /** Open the patched file's folder in the system file manager (never the installer). */
+    /** Open the patched file's folder: system "Open with" chooser / file manager list. */
     private void openLocation(File file) {
         File parent = file.getParentFile();
         String rel = "sivalabs/pairip/" + (parent != null ? parent.getName() : "");
-        Uri dirUri = Uri.parse("content://com.android.externalstorage.documents/document/"
-                + Uri.encode("primary:" + rel));
-        // 1. explicit DocumentsUI (works on most phones, including Android 16)
-        String[] comps = {
-                "com.google.android.documentsui/com.google.android.documentsui.files.FilesActivity",
-                "com.android.documentsui/com.android.documentsui.files.FilesActivity",
-                "com.android.documentsui/com.android.documentsui.files.FilesActivity"
-        };
-        for (String c : comps) {
-            try {
-                android.content.ComponentName cn = android.content.ComponentName.unflattenFromString(c);
-                Intent i = new Intent(Intent.ACTION_VIEW);
-                i.setComponent(cn);
-                i.setDataAndType(dirUri, "vnd.android.document/directory");
-                i.putExtra("android.provider.extra.INITIAL_URI", dirUri);
-                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                startActivity(i);
-                return;
-            } catch (Throwable ignored) {
-            }
-        }
-        // 2. any app that handles a directory document (system file picker / Files app)
-        try {
-            Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(dirUri, "vnd.android.document/directory");
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(i);
-            return;
-        } catch (Throwable ignored) {
-        }
-        // 3. last resort: show the folder path (do NOT start the installer)
-        new AlertDialog.Builder(this)
-                .setTitle("Folder")
-                .setMessage(parent != null ? parent.getAbsolutePath() : file.getAbsolutePath())
-                .setPositiveButton("Close", null)
-                .setNeutralButton("Copy", (d, w) -> {
-                    try {
-                        android.content.ClipboardManager cm =
-                                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                        cm.setPrimaryClip(android.content.ClipData.newPlainText("path",
-                                parent != null ? parent.getAbsolutePath() : file.getAbsolutePath()));
-                    } catch (Throwable ignored) {
-                    }
-                })
-                .show();
+        FolderOpener.open(this, rel);
     }
 
     private void patch(DumpItem item) {

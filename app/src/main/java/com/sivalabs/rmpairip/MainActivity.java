@@ -131,7 +131,7 @@ public class MainActivity extends Activity {
         loadingBar = findViewById(R.id.loadingBar);
         tvEmpty = findViewById(R.id.tvEmpty);
         tvAppCount = findViewById(R.id.tvAppCount);
-        tvGmsLabel = findViewById(R.id.btnGms).findViewById(R.id.tvGmsLabel);
+        tvGmsLabel = null;
         tvReportsLabel = findViewById(R.id.tvReportsLabel);
         ListView listApps = findViewById(R.id.listApps);
 
@@ -151,7 +151,7 @@ public class MainActivity extends Activity {
         findViewById(R.id.btnMerge).setOnClickListener(v -> pickMergeFile());
         findViewById(R.id.btnLog).setOnClickListener(v -> showAppLog());
 
-        findViewById(R.id.btnGms).setOnClickListener(v -> toggleGms());
+
         findViewById(R.id.btnReports).setOnClickListener(v ->
                 startActivity(new Intent(MainActivity.this, ReportsActivity.class)));
 
@@ -274,35 +274,9 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    /** Open a folder in the system file manager (DocumentsUI) - never the installer. */
+    /** Open a folder: system "Open with" chooser / file manager list. */
     private void openFolder(String rel) {
-        Uri dirUri = Uri.parse("content://com.android.externalstorage.documents/document/"
-                + Uri.encode("primary:" + rel));
-        String[] comps = {
-                "com.google.android.documentsui/com.google.android.documentsui.files.FilesActivity",
-                "com.android.documentsui/com.android.documentsui.files.FilesActivity"
-        };
-        for (String c : comps) {
-            try {
-                Intent i = new Intent(Intent.ACTION_VIEW);
-                i.setComponent(android.content.ComponentName.unflattenFromString(c));
-                i.setDataAndType(dirUri, "vnd.android.document/directory");
-                i.putExtra("android.provider.extra.INITIAL_URI", dirUri);
-                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                startActivity(i);
-                return;
-            } catch (Throwable ignored) {
-            }
-        }
-        try {
-            Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(dirUri, "vnd.android.document/directory");
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(i);
-            return;
-        } catch (Throwable ignored) {
-        }
-        Toast.makeText(this, rel, Toast.LENGTH_LONG).show();
+        FolderOpener.open(this, rel);
     }
 
     private void pickMergeFile() {
@@ -877,11 +851,7 @@ public class MainActivity extends Activity {
 
     private void updateGmsLabel() {
         if (tvGmsLabel == null) return;
-        boolean supported = GmsCore.isSupportGms();
-        findViewById(R.id.btnGms).setVisibility(supported ? View.VISIBLE : View.GONE);
-        if (supported) {
-            tvGmsLabel.setText(GmsCore.isInstalledGoogleService(0) ? R.string.uninstall_gms : R.string.install_gms);
-        }
+        // GMS button removed from the home screen (the container GMS install fails on Android 16)
     }
 
     private boolean isInstalled(String pkg) {

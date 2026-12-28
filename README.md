@@ -64,6 +64,7 @@ marker:
 | **Dumps** | Dumps screen (list, Change JSON Path, Patch APK, delete) |
 | **Pick File** | Pick `.apks`/`.apk` and install it on the phone |
 | **Smali** | Opens the bundled **Smali Hard** (smalifox) analyzer/patcher: APK signature analysis, smali/dex analysis, ELF `.so` analysis, manifest/dex/ELF patching, SigKiller injection (`classes7.dex`, `assets/sigkiller.dex`) |
+| **Merge APK (remove PairIP LicenseCheck)** | Picks an `.apks`, merges the splits into one APK (`ApkBundle.mergeModules`) and drops the `com.pairip.licensecheck.LicenseActivity` / `LicenseContentProvider` components from the manifest (same sanitize as Smali Fox's apkpatcher `Merger`), writes `sivalabs/pairip/<pkg>/<pkg>_merged.apk` |
 | **Dark Theme / Light Theme** | Theme switch (saved in prefs) |
 | **Install / Uninstall** (row) | BlackBox `installPackageAsUser` / `uninstallPackageAsUser` |
 | Row tap | Launch the app in the container (`stopPackage` + launch intent) |

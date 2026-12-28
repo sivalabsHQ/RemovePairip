@@ -925,6 +925,7 @@ public class SmaliActivity extends Activity {
             setSelected(entry, !isSelected(entry));
             renderCards();
         });
+        card.setOnClickListener(v -> showHitDetails(h));
         return card;
     }
 
@@ -972,6 +973,7 @@ public class SmaliActivity extends Activity {
                 .setMessage(reportText)
                 .setPositiveButton("Close", null)
                 .setNeutralButton("Copy", (d, w) -> copyText("smali report", reportText))
+                .setNegativeButton("Save", (d, w) -> saveReport())
                 .show();
     }
 
@@ -992,6 +994,89 @@ public class SmaliActivity extends Activity {
                 .setMessage(sb.toString())
                 .setPositiveButton("Close", null)
                 .show();
+    }
+
+    /** All public fields of a hit (dex / native / signature) + its smali/asm preview. */
+    private void showHitDetails(Object h) {
+        StringBuilder sb = new StringBuilder();
+        for (java.lang.reflect.Field fl : h.getClass().getFields()) {
+            try {
+                Object v = fl.get(h);
+                if (v == null) continue;
+                String sv = String.valueOf(v);
+                if (sv.length() > 600) sv = sv.substring(0, 600) + "…";
+                sb.append(fl.getName()).append(" = ").append(sv).append('\n');
+            } catch (Throwable ignored) {
+            }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(fs(h, "title"))
+                .setMessage(sb.toString())
+                .setPositiveButton("Close", null)
+                .setNeutralButton("Copy", (d, w) -> copyText("hit", sb.toString()))
+                .show();
+    }
+
+    /** Writes the report next to the dump: sivalabs/pairip/<pkg>/smali_report.txt (+ .json). */
+    private void saveReport() {
+        if (report == null) return;
+        String name = report.packageName != null ? report.packageName
+                : (currentLabel != null ? currentLabel : "smali");
+        File dir = new File(new File(Environment.getExternalStorageDirectory(), "sivalabs/pairip"), name);
+        dir.mkdirs();
+        File txt = new File(dir, "smali_report.txt");
+        File json = new File(dir, "smali_report.json");
+        try {
+            StringBuilder sb = new StringBuilder();
+            sb.append("package: ").append(report.packageName).append('\n');
+            sb.append("target: ").append(report.targetLabel).append('\n');
+            sb.append("dex: ").append(report.dexCount).append("  so: ").append(report.soCount).append('\n');
+            sb.append("billingPermission: ").append(report.hasBillingPermission).append("\n\n");
+            for (Entry e : entries()) {
+                sb.append(fs(e.obj, "badge")).append("  ").append(fs(e.obj, "title")).append('\n');
+                String reason = fs(e.obj, "reason");
+                if (reason.length() > 0) sb.append("    ").append(reason).append('\n');
+                String hint = fs(e.obj, "patchHint");
+                if (hint.length() > 0) sb.append("    -> ").append(hint).append('\n');
+            }
+            try (java.io.FileWriter w = new java.io.FileWriter(txt)) {
+                w.write(sb.toString());
+            }
+            try (java.io.FileWriter w = new java.io.FileWriter(json)) {
+                w.write(buildReportJson());
+            }
+            Toast.makeText(this, "Report saved: " + txt.getAbsolutePath(), Toast.LENGTH_LONG).show();
+            AppLog.log(this, "smali report saved " + txt);
+        } catch (Throwable t) {
+            Toast.makeText(this, "Save failed: " + t, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private String esc(String v) {
+        return v == null ? "" : v.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ");
+    }
+
+    private String buildReportJson() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("{\n");
+        sb.append("  \"package\": \"").append(esc(report.packageName)).append("\",\n");
+        sb.append("  \"target\": \"").append(esc(report.targetLabel)).append("\",\n");
+        sb.append("  \"dex\": ").append(report.dexCount).append(",\n");
+        sb.append("  \"so\": ").append(report.soCount).append(",\n");
+        sb.append("  \"billingPermission\": ").append(report.hasBillingPermission).append(",\n");
+        sb.append("  \"entries\": [\n");
+        List<Entry> all = entries();
+        for (int i = 0; i < all.size(); i++) {
+            Entry e = all.get(i);
+            sb.append("    {\"kind\": ").append(e.kind)
+                    .append(", \"badge\": \"").append(esc(fs(e.obj, "badge")))
+                    .append("\", \"title\": \"").append(esc(fs(e.obj, "title")))
+                    .append("\", \"reason\": \"").append(esc(fs(e.obj, "reason")))
+                    .append("\", \"selected\": ").append(isSelected(e)).append("}");
+            sb.append(i + 1 < all.size() ? ",\n" : "\n");
+        }
+        sb.append("  ]\n}");
+        return sb.toString();
     }
 
     private void showSignatureDetails() {
@@ -1081,7 +1166,18 @@ public class SmaliActivity extends Activity {
                         tvStatus.setText("Patched: " + r.outputFile.getAbsolutePath()
                                 + "  (methods " + r.patchedMethods + ", dex " + r.patchedDexCount
                                 + ", so " + r.patchedSoCount + ")");
-                        Toast.makeText(this, "Patched: " + r.outputFile.getName(), Toast.LENGTH_LONG).show();
+                        final File outFile = r.outputFile;
+                        new AlertDialog.Builder(this)
+                                .setTitle("Patch complete")
+                                .setMessage(outFile.getAbsolutePath()
+                                        + "\n\nmethods " + r.patchedMethods
+                                        + " · dex " + r.patchedDexCount + " · so " + r.patchedSoCount
+                                        + (r.sigKillerInjected ? " · SigKiller injected" : "")
+                                        + "\nUnsigned APK - sign it before installing")
+                                .setPositiveButton("Close", null)
+                                .setNeutralButton("Open folder", (d, w) -> FolderOpener.open(this,
+                                        "sivalabs/pairip/" + outFile.getParentFile().getName()))
+                                .show();
                     } else {
                         tvStatus.setText("Patch returned no output");
                     }

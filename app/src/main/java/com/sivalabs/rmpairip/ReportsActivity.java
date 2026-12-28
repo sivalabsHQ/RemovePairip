@@ -28,6 +28,8 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import com.pairip.dumper.PairipPatcher;
+
 /** Pairip Dumps screen: lists /storage/emulated/0/Pairip/<pkg>/pairip_dump.json with Edit JSON Path + Patch. */
 public class ReportsActivity extends Activity {
 
@@ -168,18 +170,44 @@ public class ReportsActivity extends Activity {
     }
 
     private void patch(DumpItem item) {
-        pendingPatch = item;
-        new AlertDialog.Builder(this)
-                .setTitle("Patch " + item.appName)
-                .setMessage("Lib patch: pick a donor APK (built with the same SDKs) to replace the .so libs.\n\nFull PairIP dex/translation patch is not included in this build yet.")
-                .setPositiveButton("Pick donor APK", (d, w) -> {
-                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                    i.addCategory(Intent.CATEGORY_OPENABLE);
-                    i.setType("*/*");
-                    startActivityForResult(i, REQ_DONOR);
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        File outDir = new File(DUMP_ROOT, item.packageName);
+        if (!outDir.exists()) outDir.mkdirs();
+        final File out = new File(outDir, item.packageName + "_patched.apk");
+        final File json = new File(item.jsonPath);
+        if (!json.exists()) {
+            Toast.makeText(this, "JSON not found: " + item.jsonPath, Toast.LENGTH_LONG).show();
+            return;
+        }
+        Toast.makeText(this, "Patching " + item.appName + "...", Toast.LENGTH_SHORT).show();
+        executor.execute(() -> {
+            try {
+                PairipPatcher.convertApksToApk(item.packageName, null, out, json, this,
+                        new PairipPatcher.Callback() {
+                            @Override
+                            public void onProgress(int percent, String message) {
+                                mainHandler.post(() -> Toast.makeText(ReportsActivity.this,
+                                        message + " (" + percent + "%)", Toast.LENGTH_SHORT).show());
+                            }
+
+                            @Override
+                            public void onDone(File file) {
+                                mainHandler.post(() -> {
+                                    Toast.makeText(ReportsActivity.this,
+                                            "Patched: " + file.getName(), Toast.LENGTH_LONG).show();
+                                    loadDumps();
+                                });
+                            }
+
+                            @Override
+                            public void onError(Exception e) {
+                                mainHandler.post(() -> Toast.makeText(ReportsActivity.this,
+                                        "Patch failed: " + e, Toast.LENGTH_LONG).show());
+                            }
+                        });
+            } catch (Throwable t) {
+                mainHandler.post(() -> Toast.makeText(this, "Patch failed: " + t, Toast.LENGTH_LONG).show());
+            }
+        });
     }
 
     @Override

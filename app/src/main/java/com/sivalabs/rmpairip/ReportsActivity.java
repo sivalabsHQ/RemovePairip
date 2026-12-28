@@ -113,9 +113,15 @@ public class ReportsActivity extends Activity {
                     if (!d.isDirectory()) continue;
                     String pkg = d.getName();
                     if (!seen.add(pkg)) continue;
-                    if (prefs().getBoolean("hidden_" + pkg, false)) continue;
                     File json = new File(d, "pairip_dump.json");
                     if (!json.exists()) continue;
+                    // hidden row comes back when a newer dump is written
+                    long hiddenAt = 0;
+                    try {
+                        hiddenAt = prefs().getLong("hidden_" + pkg, 0L);
+                    } catch (Throwable ignored) {
+                    }
+                    if (hiddenAt > 0 && json.lastModified() <= hiddenAt) continue;
                     String path = prefs().getString("json_" + pkg, json.getAbsolutePath());
                     String name = pkg;
                     try {
@@ -192,7 +198,7 @@ public class ReportsActivity extends Activity {
                 .setMessage(item.packageName + "\n" + item.jsonPath
                         + "\n\nThe JSON and the patched APK stay on disk.")
                 .setPositiveButton("Remove", (d, w) -> {
-                    prefs().edit().putBoolean("hidden_" + item.packageName, true).apply();
+                    prefs().edit().putLong("hidden_" + item.packageName, System.currentTimeMillis()).apply();
                     Toast.makeText(this, "Removed from list (files kept)", Toast.LENGTH_SHORT).show();
                     loadDumps();
                 })

@@ -12,6 +12,10 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
 import android.widget.LinearLayout;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -51,6 +55,8 @@ public class MainActivity extends Activity {
     static final String PAIRIP_APP_CLASS = "com.pairip.application.Application";
     static final String GMS_PACKAGE = "com.google.android.gms";
     private static final int REQ_FILE = 5001;
+    private static final String ACTION_INSTALL_RESULT = "com.sivalabs.rmpairip.INSTALL_RESULT";
+    private BroadcastReceiver installReceiver;
     private Uri pickedUri;
     private String pickedPkg;
     private String pickedLabel;
@@ -124,6 +130,24 @@ public class MainActivity extends Activity {
         findViewById(R.id.btnReports).setOnClickListener(v ->
                 startActivity(new Intent(MainActivity.this, ReportsActivity.class)));
 
+        installReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent i) {
+                int status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+                String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+                Toast.makeText(MainActivity.this,
+                        status == PackageInstaller.STATUS_SUCCESS ? "Installed on phone"
+                                : "Install result: " + status + " " + msg, Toast.LENGTH_LONG).show();
+                loadPairipApps();
+            }
+        };
+        IntentFilter filter = new IntentFilter(ACTION_INSTALL_RESULT);
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(installReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(installReceiver, filter);
+        }
+
         requestAllFilesAccess();
         loadPairipApps();
     }
@@ -138,6 +162,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        try {
+            if (installReceiver != null) unregisterReceiver(installReceiver);
+        } catch (Throwable ignored) {
+        }
         executor.shutdownNow();
     }
 
@@ -412,13 +440,93 @@ public class MainActivity extends Activity {
         pickedUri = uri;
         pickedPkg = pkg;
         pickedLabel = label;
+        final String[] actions = {"Install on Phone", "Dump JSON (Container)", "Patch APK"};
         new android.app.AlertDialog.Builder(this)
                 .setTitle(label)
                 .setMessage(pkg != null ? pkg + "\n\nChoose an action" : "Choose an action")
-                .setPositiveButton("Dump JSON (Container)", (d, w) -> fileDump(uri, pkg))
-                .setNeutralButton("Patch APK", (d, w) -> filePatch(uri, pkg))
+                .setItems(actions, (d, which) -> {
+                    if (which == 0) installOnPhone(uri);
+                    else if (which == 1) fileDump(uri, pkg);
+                    else filePatch(uri, pkg);
+                })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    /**
+     * Install the picked file on the phone itself (system installer, split-aware).
+     * The original signatures are kept, so PairIP accepts the install and the app's splits
+     * (libs / resources) are present - needed before the container "Install" + row tap.
+     */
+    private void installOnPhone(final Uri uri) {
+        showLoading("Installing on phone", "Preparing APKs...");
+        executor.execute(() -> {
+            try {
+                File cached = copyToCache(uri);
+                PackageInfo pi = null;
+                try {
+                    pi = getPackageManager().getPackageArchiveInfo(cached.getAbsolutePath(), 0);
+                } catch (Throwable ignored) {
+                }
+                java.util.List<File> apks = new java.util.ArrayList<>();
+                if (pi != null) {
+                    apks.add(cached);
+                } else {
+                    File dir = extractBundle(cached);
+                    if (dir == null) {
+                        mainHandler.post(() -> {
+                            hideLoading();
+                            Toast.makeText(this, "Not an APK or .apks bundle", Toast.LENGTH_LONG).show();
+                        });
+                        return;
+                    }
+                    File[] fs = dir.listFiles();
+                    if (fs != null) for (File f : fs) if (f.getName().endsWith(".apk")) apks.add(f);
+                }
+                if (apks.isEmpty()) {
+                    mainHandler.post(() -> {
+                        hideLoading();
+                        Toast.makeText(this, "No APK in file", Toast.LENGTH_LONG).show();
+                    });
+                    return;
+                }
+                PackageInstaller installer = getPackageManager().getPackageInstaller();
+                PackageInstaller.SessionParams params =
+                        new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                int id = installer.createSession(params);
+                PackageInstaller.Session session = installer.openSession(id);
+                int n = 0;
+                for (File f : apks) {
+                    try (java.io.InputStream in = new java.io.FileInputStream(f);
+                         java.io.OutputStream out = session.openWrite(f.getName(), 0, f.length())) {
+                        byte[] buf = new byte[65536];
+                        int r;
+                        while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
+                        session.fsync(out);
+                    }
+                    n++;
+                    final int done = n;
+                    mainHandler.post(() -> updateLoading(20 + done * 60 / apks.size(),
+                            "Writing " + done + "/" + apks.size() + " APKs..."));
+                }
+                Intent resultIntent = new Intent(ACTION_INSTALL_RESULT).setPackage(getPackageName());
+                android.app.PendingIntent pending = android.app.PendingIntent.getBroadcast(this, id, resultIntent,
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_MUTABLE);
+                session.commit(pending.getIntentSender());
+                session.close();
+                final int total = apks.size();
+                mainHandler.post(() -> {
+                    hideLoading();
+                    Toast.makeText(this, "Install prompt: " + total + " APKs - confirm the install dialog",
+                            Toast.LENGTH_LONG).show();
+                });
+            } catch (Throwable t) {
+                mainHandler.post(() -> {
+                    hideLoading();
+                    Toast.makeText(this, "Install failed: " + t, Toast.LENGTH_LONG).show();
+                });
+            }
+        });
     }
 
     /** Install the picked file into the BlackBox container and launch it -> dump hook writes pairip_dump.json. */

@@ -182,9 +182,17 @@ public class MainActivity extends Activity {
                     return;
                 }
                 String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-                Toast.makeText(MainActivity.this,
-                        status == PackageInstaller.STATUS_SUCCESS ? "Installed on phone"
-                                : "Install result: " + status + " " + msg, Toast.LENGTH_LONG).show();
+                if (status == PackageInstaller.STATUS_SUCCESS) {
+                    Toast.makeText(MainActivity.this, "Installed on phone", Toast.LENGTH_LONG).show();
+                } else {
+                    String readable = installStatusText(status);
+                    String detail = msg == null ? "" : msg;
+                    if (detail.contains("NO_MATCHING_ABIS")) {
+                        readable = "This APK is built for another CPU type (ABI) - e.g. 32-bit only on a 64-bit phone";
+                    }
+                    Toast.makeText(MainActivity.this, readable + "\n" + detail, Toast.LENGTH_LONG).show();
+                    log("install failed: " + status + " " + detail);
+                }
                 loadPairipApps();
             }
         };
@@ -281,6 +289,44 @@ public class MainActivity extends Activity {
     /** Open a folder: system "Open with" chooser / file manager list. */
     private void openFolder(String rel) {
         FolderOpener.open(this, rel);
+    }
+
+    private static String installStatusText(int status) {
+        switch (status) {
+            case PackageInstaller.STATUS_FAILURE_BLOCKED:
+                return "Install blocked by the system";
+            case PackageInstaller.STATUS_FAILURE_ABORTED:
+                return "Install cancelled";
+            case PackageInstaller.STATUS_FAILURE_INVALID:
+                return "Invalid APK (corrupt or bad signature)";
+            case PackageInstaller.STATUS_FAILURE_CONFLICT:
+                return "Conflicts with an installed app (same package, different signature)";
+            case PackageInstaller.STATUS_FAILURE_STORAGE:
+                return "Not enough storage";
+            case PackageInstaller.STATUS_FAILURE_INCOMPATIBLE:
+                return "Incompatible with this device";
+            default:
+                return "Install failed (status " + status + ")";
+        }
+    }
+
+    /** ABIs of the native libs inside the picked APKs (empty = no native libs). */
+    private java.util.Set<String> abisOf(java.util.List<File> apks) {
+        java.util.Set<String> abis = new java.util.HashSet<>();
+        for (File f : apks) {
+            try (ZipFile z = new ZipFile(f)) {
+                java.util.Enumeration<? extends java.util.zip.ZipEntry> en = z.entries();
+                while (en.hasMoreElements()) {
+                    String n = en.nextElement().getName();
+                    if (n.startsWith("lib/") && n.endsWith(".so")) {
+                        String[] parts = n.split("/");
+                        if (parts.length > 1) abis.add(parts[1]);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return abis;
     }
 
     private void pickMergeFile() {
@@ -595,6 +641,35 @@ public class MainActivity extends Activity {
                         Toast.makeText(this, "No APK in file", Toast.LENGTH_LONG).show();
                     });
                     return;
+                }
+                // ABI check: installing a 32-bit-only APK on a 64-bit-only phone always fails
+                java.util.Set<String> abis = abisOf(apks);
+                if (!abis.isEmpty()) {
+                    boolean match = false;
+                    for (String d : android.os.Build.SUPPORTED_ABIS) {
+                        if (abis.contains(d)) {
+                            match = true;
+                            break;
+                        }
+                    }
+                    if (!match) {
+                        final String have = android.os.Build.SUPPORTED_ABIS.length > 0
+                                ? android.os.Build.SUPPORTED_ABIS[0] : "?";
+                        final String apkAbi = String.valueOf(abis);
+                        mainHandler.post(() -> {
+                            hideLoading();
+                            new android.app.AlertDialog.Builder(this)
+                                    .setTitle("ABI mismatch")
+                                    .setMessage("This APK is built for " + apkAbi
+                                            + "\nThis phone runs " + have
+                                            + "\n\nIt cannot be installed here (INSTALL_FAILED_NO_MATCHING_ABIS)."
+                                            + " Use a 32-bit phone for an armeabi-v7a APK.")
+                                    .setPositiveButton("Close", null)
+                                    .show();
+                        });
+                        log("install aborted: ABI mismatch apk=" + apkAbi + " device=" + have);
+                        return;
+                    }
                 }
                 PackageInstaller installer = getPackageManager().getPackageInstaller();
                 PackageInstaller.SessionParams params =

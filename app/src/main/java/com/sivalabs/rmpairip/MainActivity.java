@@ -266,29 +266,9 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != REQ_FILE || resultCode != RESULT_OK || data == null || data.getData() == null) return;
-        final Uri uri = data.getData();
-        executor.execute(() -> {
-            try {
-                File cached = copyToCache(uri);
-                String pkg = resolvePackageName(cached);
-                String label = pkg;
-                if (pkg != null) {
-                    try {
-                        PackageInfo api = getPackageManager().getPackageArchiveInfo(cached.getAbsolutePath(), 0);
-                        if (api != null && api.applicationInfo != null) {
-                            CharSequence l = getPackageManager().getApplicationLabel(api.applicationInfo);
-                            if (l != null) label = l.toString();
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                }
-                final String fp = pkg;
-                final String fl = label != null ? label : cached.getName();
-                mainHandler.post(() -> showFileDialog(uri, fp, fl));
-            } catch (Throwable t) {
-                mainHandler.post(() -> Toast.makeText(this, "Read failed: " + t, Toast.LENGTH_LONG).show());
-            }
-        });
+        // simple flow: pick a file -> install it on the phone right away; the app then shows in
+        // the list and the normal Install (container) -> row tap (launch) -> dump flow runs.
+        installOnPhone(data.getData());
     }
 
     private File copyToCache(Uri uri) throws Exception {

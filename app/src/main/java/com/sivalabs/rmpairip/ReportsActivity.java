@@ -346,6 +346,12 @@ public class ReportsActivity extends Activity {
 
                             @Override
                             public void onDone(File file) {
+                                // the patcher removes libpairipcore.so but some apps (SoLoader) still
+                                // load it in Application.onCreate -> put the original one back
+                                try {
+                                    PairipLibFix.restore(ReportsActivity.this, file, pkg, uri);
+                                } catch (Throwable ignored) {
+                                }
                                 hideLoading();
                                 loadDumps();
                                 showResultDialog(file);

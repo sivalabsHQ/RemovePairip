@@ -212,36 +212,72 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** A single .apk is installed as is; an .apks/.apkm/.xapk bundle -> extract its base.apk first. */
+    /**
+     * A single .apk is installed as is.
+     * An .apks/.apkm/.xapk bundle -> extract its APKs, merge them into one APK (ApkBundle) so the
+     * container app has all its splits (libs, resources), and install that.
+     */
     private File apkForInstall(File cached) {
         try {
             PackageInfo pi = getPackageManager().getPackageArchiveInfo(cached.getAbsolutePath(), 0);
             if (pi != null) return cached;
         } catch (Throwable ignored) {
         }
-        try (ZipFile zf = new ZipFile(cached)) {
-            ZipEntry base = null, first = null;
-            Enumeration<? extends ZipEntry> en = zf.entries();
-            while (en.hasMoreElements()) {
-                ZipEntry e = en.nextElement();
-                String n = e.getName();
-                if (!n.endsWith(".apk")) continue;
-                if (n.equals("base.apk")) { base = e; break; }
-                if (first == null) first = e;
+        File dir = new File(getCacheDir(), "bundle_apks");
+        File merged = new File(getCacheDir(), "merged_install.apk");
+        try {
+            deleteTree(dir);
+            if (!dir.mkdirs() && !dir.exists()) return cached;
+            int count = 0;
+            try (ZipFile zf = new ZipFile(cached)) {
+                Enumeration<? extends ZipEntry> en = zf.entries();
+                while (en.hasMoreElements()) {
+                    ZipEntry e = en.nextElement();
+                    String n = e.getName();
+                    if (!n.endsWith(".apk")) continue;
+                    File out = new File(dir, new File(n).getName());
+                    try (InputStream in = zf.getInputStream(e);
+                         OutputStream os = new FileOutputStream(out)) {
+                        byte[] buf = new byte[65536];
+                        int r;
+                        while ((r = in.read(buf)) > 0) os.write(buf, 0, r);
+                    }
+                    count++;
+                }
             }
-            ZipEntry pick = base != null ? base : first;
-            if (pick == null) return cached;
-            File out = new File(getCacheDir(), "install_base.apk");
-            try (InputStream in = zf.getInputStream(pick);
-                 OutputStream os = new FileOutputStream(out)) {
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+            if (count == 0) return cached;
+            if (count == 1) {
+                File only = dir.listFiles()[0];
+                if (only != null && only.isFile()) return only;
             }
-            return out;
+            try {
+                com.reandroid.apk.ApkBundle bundle = new com.reandroid.apk.ApkBundle();
+                bundle.loadApkDirectory(dir);
+                com.reandroid.apk.ApkModule module = bundle.mergeModules();
+                if (module != null) {
+                    if (merged.exists()) merged.delete();
+                    module.writeApk(merged);
+                    if (merged.exists() && merged.length() > 0) return merged;
+                }
+            } catch (Throwable ignored) {
+            }
+            File base = new File(dir, "base.apk");
+            if (base.exists()) return base;
+            File[] files = dir.listFiles();
+            if (files != null && files.length > 0) return files[0];
+            return cached;
         } catch (Throwable t) {
             return cached;
         }
+    }
+
+    private static void deleteTree(File f) {
+        if (f == null) return;
+        if (f.isDirectory()) {
+            File[] children = f.listFiles();
+            if (children != null) for (File c : children) deleteTree(c);
+        }
+        f.delete();
     }
 
     private void showFileDialog(final Uri uri, final String pkg, final String label) {

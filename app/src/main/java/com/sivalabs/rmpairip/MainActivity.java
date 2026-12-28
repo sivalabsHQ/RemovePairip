@@ -149,6 +149,7 @@ public class MainActivity extends Activity {
         findViewById(R.id.btnFile).setOnClickListener(v -> pickFile());
         findViewById(R.id.btnSmali).setOnClickListener(v -> openSmaliHard());
         findViewById(R.id.btnMerge).setOnClickListener(v -> pickMergeFile());
+        findViewById(R.id.btnLog).setOnClickListener(v -> showAppLog());
 
         findViewById(R.id.btnGms).setOnClickListener(v -> toggleGms());
         findViewById(R.id.btnReports).setOnClickListener(v ->
@@ -236,6 +237,43 @@ public class MainActivity extends Activity {
         if (loadingOverlay != null) loadingOverlay.setVisibility(View.GONE);
     }
 
+    private void log(String msg) {
+        AppLog.log(this, msg);
+    }
+
+    /** App log dialog (file based - works when Android 17 blocks logcat). */
+    private void showAppLog() {
+        final String text = AppLog.read(this);
+        android.widget.TextView tv = new android.widget.TextView(this);
+        tv.setText(text);
+        tv.setTextSize(11);
+        tv.setTextIsSelectable(true);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        tv.setPadding(pad, pad, pad, pad);
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(tv);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("App log")
+                .setView(sv)
+                .setPositiveButton("Close", null)
+                .setNeutralButton("Copy", (d, w) -> {
+                    try {
+                        android.content.ClipboardManager cm =
+                                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("rmpairip log", text));
+                        Toast.makeText(this, "Log copied", Toast.LENGTH_SHORT).show();
+                    } catch (Throwable t) {
+                        Toast.makeText(this, "Copy failed: " + t, Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("Clear", (d, w) -> {
+                    AppLog.clear(this);
+                    Toast.makeText(this, "Log cleared", Toast.LENGTH_SHORT).show();
+                })
+                .show();
+    }
+
     private void pickMergeFile() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -249,6 +287,7 @@ public class MainActivity extends Activity {
      * the same manifest sanitize Smali Fox's apkpatcher Merger does.
      */
     private void mergeApks(final Uri uri) {
+        log("mergeApks " + uri);
         showLoading("Merging APKs", "Extracting bundle...");
         executor.execute(() -> {
             try {
@@ -324,6 +363,7 @@ public class MainActivity extends Activity {
 
     /** Opens the bundled Smali Hard (smalifox) analyzer/patcher UI. */
     private void openSmaliHard() {
+        log("openSmaliHard");
         try {
             Intent i = new Intent();
             i.setClassName(this, "com.buddyapps.smalifox.MainActivity");
@@ -526,6 +566,7 @@ public class MainActivity extends Activity {
      * (libs / resources) are present - needed before the container "Install" + row tap.
      */
     private void installOnPhone(final Uri uri) {
+        log("installOnPhone " + uri);
         showLoading("Installing on phone", "Preparing APKs...");
         executor.execute(() -> {
             try {
@@ -964,6 +1005,7 @@ public class MainActivity extends Activity {
     }
 
     private void launchVirtual(AppRow row) {
+        log("launchVirtual " + row.packageName);
         Toast.makeText(this, "Launching " + row.appName + " (Headless Mode)", Toast.LENGTH_SHORT).show();
         executor.execute(() -> {
             try {
@@ -993,6 +1035,7 @@ public class MainActivity extends Activity {
     }
 
     private void installVirtual(AppRow row) {
+        log("installVirtual " + row.packageName);
         executor.execute(() -> {
             try {
                 InstallResult r = BlackBoxCore.get().installPackageAsUser(row.packageName, 0);

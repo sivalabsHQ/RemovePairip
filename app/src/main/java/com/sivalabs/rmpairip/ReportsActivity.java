@@ -232,6 +232,7 @@ public class ReportsActivity extends Activity {
     }
 
     private void showLoading(String title, String msg) {
+        AppLog.log(this, "loading: " + title + " - " + msg);
         mainHandler.post(() -> {
             if (loadingOverlay == null) return;
             if (loadingTitleView != null) loadingTitleView.setText(title);
@@ -308,6 +309,7 @@ public class ReportsActivity extends Activity {
     }
 
     private void patch(DumpItem item) {
+        AppLog.log(this, "patch " + item.packageName + " json=" + item.jsonPath);
         File outDir = new File(DUMP_ROOT, item.packageName);
         if (!outDir.exists()) outDir.mkdirs();
         final File out = new File(outDir, item.packageName + "_patched.apk");

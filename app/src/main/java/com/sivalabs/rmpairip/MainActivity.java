@@ -508,6 +508,13 @@ public class MainActivity extends Activity {
                                 + " - checking container log...", Toast.LENGTH_LONG).show();
                     });
                     showContainerLog(8000, since);
+                    mainHandler.postDelayed(() -> {
+                        File dump = new File(new File(DUMP_ROOT, p), "pairip_dump.json");
+                        String msg = dump.exists()
+                                ? "Dump JSON ready: " + dump.getAbsolutePath()
+                                : "No dump JSON yet: " + dump.getAbsolutePath();
+                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                    }, 9000);
                 } else {
                     mainHandler.post(() -> {
                         hideLoading();

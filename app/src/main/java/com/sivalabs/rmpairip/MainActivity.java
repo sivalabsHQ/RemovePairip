@@ -1060,19 +1060,28 @@ public class MainActivity extends Activity {
 
     private void launchVirtual(AppRow row) {
         log("launchVirtual " + row.packageName);
-        Toast.makeText(this, "Launching " + row.appName + " (Headless Mode)", Toast.LENGTH_SHORT).show();
         final String pkg = row.packageName;
+        showLoading("Dumping " + row.appName, "Launching in container...");
         executor.execute(() -> {
             try {
+                mainHandler.post(() -> updateLoading(10, "Stopping old process..."));
                 BlackBoxCore.get().stopPackage(pkg, 0);
+                mainHandler.post(() -> updateLoading(25, "Launching in container..."));
                 boolean ok = BlackBoxCore.get().launchApk(pkg, 0);
                 if (!ok) {
-                    mainHandler.post(() -> Toast.makeText(this, "Launch failed: " + pkg, Toast.LENGTH_LONG).show());
+                    mainHandler.post(() -> {
+                        hideLoading();
+                        Toast.makeText(this, "Launch failed: " + pkg, Toast.LENGTH_LONG).show();
+                    });
                     return;
                 }
+                mainHandler.post(() -> updateLoading(40, "Capturing PairIP dump..."));
                 autoDumpQueue(pkg);
             } catch (Throwable t) {
-                mainHandler.post(() -> Toast.makeText(this, "Launch failed: " + t, Toast.LENGTH_LONG).show());
+                mainHandler.post(() -> {
+                    hideLoading();
+                    Toast.makeText(this, "Launch failed: " + t, Toast.LENGTH_LONG).show();
+                });
             }
         });
     }
@@ -1110,8 +1119,11 @@ public class MainActivity extends Activity {
             int entries = dumpEntries(pkg);
             log("auto dump round " + round + "/" + rounds + ": entries=" + entries);
             final int r = round, e = entries;
-            mainHandler.post(() -> Toast.makeText(this,
-                    "Auto dump " + r + "/" + rounds + " · entries " + e, Toast.LENGTH_SHORT).show());
+            mainHandler.post(() -> {
+                updateLoading(40 + r * 10, "Round " + r + "/" + rounds + " · entries " + e);
+                Toast.makeText(this, "Auto dump " + r + "/" + rounds + " · entries " + e,
+                        Toast.LENGTH_SHORT).show();
+            });
             if (entries > last) last = entries;
             else if (round >= 2) break; // no growth -> the app dies at the same point
             try {
@@ -1122,8 +1134,11 @@ public class MainActivity extends Activity {
         }
         final int total = dumpEntries(pkg);
         log("auto dump finished: entries=" + total);
-        mainHandler.post(() -> Toast.makeText(this,
-                "Auto dump finished · entries " + total, Toast.LENGTH_LONG).show());
+        mainHandler.post(() -> {
+            updateLoading(100, "Dump finished · entries " + total);
+            hideLoading();
+            Toast.makeText(this, "Auto dump finished · entries " + total, Toast.LENGTH_LONG).show();
+        });
     }
 
     private void uninstallVirtual(AppRow row) {

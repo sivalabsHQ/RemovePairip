@@ -341,15 +341,28 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Copy the split APKs' .so files into the virtual app's lib dir (BEnvironment.getDataLibDir). */
+    /**
+     * Copy the split APKs' .so files into the virtual app's lib dirs.
+     * BlackBox's ApplicationInfo.nativeLibraryDir is BEnvironment.getAppLibDir(pkg)
+     * (…/localhost/data/app/<pkg>/lib) while getDataLibDir(pkg, userId) is a different path,
+     * so write both.
+     */
     private String copySplitLibs(File bundleDir, String pkg) {
         int copied = 0;
-        String path = "?";
+        StringBuilder info = new StringBuilder();
+        java.util.List<File> targets = new java.util.ArrayList<>();
         try {
-            File libDir = top.niunaijun.blackbox.core.env.BEnvironment.getDataLibDir(pkg, 0);
-            if (libDir == null) return "libDir null";
-            path = libDir.getAbsolutePath();
-            if (!libDir.exists() && !libDir.mkdirs()) return "mkdir failed: " + path;
+            File dataLib = top.niunaijun.blackbox.core.env.BEnvironment.getDataLibDir(pkg, 0);
+            if (dataLib != null) targets.add(dataLib);
+        } catch (Throwable ignored) {
+        }
+        try {
+            File appLib = top.niunaijun.blackbox.core.env.BEnvironment.getAppLibDir(pkg);
+            if (appLib != null) targets.add(appLib);
+        } catch (Throwable ignored) {
+        }
+        if (targets.isEmpty()) return "no lib dir";
+        try {
             File[] apks = bundleDir.listFiles();
             if (apks == null) return "no apks";
             for (File apk : apks) {
@@ -359,14 +372,22 @@ public class MainActivity extends Activity {
                         ZipEntry e = en.nextElement();
                         String n = e.getName();
                         if (!n.endsWith(".so")) continue;
-                        File out = new File(libDir, new File(n).getName());
-                        try (InputStream in = zf.getInputStream(e);
-                             OutputStream os = new FileOutputStream(out)) {
+                        byte[] data;
+                        try (InputStream in = zf.getInputStream(e)) {
+                            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
                             byte[] buf = new byte[65536];
                             int r;
-                            while ((r = in.read(buf)) > 0) os.write(buf, 0, r);
+                            while ((r = in.read(buf)) > 0) bos.write(buf, 0, r);
+                            data = bos.toByteArray();
                         }
-                        copied++;
+                        for (File dir : targets) {
+                            if (!dir.exists() && !dir.mkdirs()) continue;
+                            File out = new File(dir, new File(n).getName());
+                            try (OutputStream os = new FileOutputStream(out)) {
+                                os.write(data);
+                            }
+                            copied++;
+                        }
                     }
                 } catch (Throwable ignored) {
                 }
@@ -374,7 +395,8 @@ public class MainActivity extends Activity {
         } catch (Throwable t) {
             return "error: " + t;
         }
-        return copied + " libs -> " + path;
+        for (File d : targets) info.append(d.getAbsolutePath()).append(' ');
+        return copied + " libs -> " + info;
     }
 
     private static void deleteTree(File f) {

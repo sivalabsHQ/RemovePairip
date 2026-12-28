@@ -268,6 +268,7 @@ public class SmaliActivity extends Activity {
             Toast.makeText(this, "No apps found", Toast.LENGTH_LONG).show();
             return;
         }
+        final AlertDialog[] dlgRef = new AlertDialog[1];
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(16);
@@ -298,6 +299,11 @@ public class SmaliActivity extends Activity {
             texts.addView(tvPkg);
             row.addView(texts);
             row.setOnClickListener(v -> {
+                // hide the picker first, then analyze (like Smali Hard does)
+                try {
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                } catch (Throwable ignored) {
+                }
                 List<File> files = new ArrayList<>();
                 files.add(new File(paths.get(idx)));
                 analyze(files, labels.get(idx), pkgs.get(idx));
@@ -306,11 +312,13 @@ public class SmaliActivity extends Activity {
         }
         ScrollView sv = new ScrollView(this);
         sv.addView(list);
-        new AlertDialog.Builder(this)
+        AlertDialog dlg = new AlertDialog.Builder(this)
                 .setTitle("Installed app")
                 .setView(sv)
                 .setNegativeButton("Cancel", null)
-                .show();
+                .create();
+        dlgRef[0] = dlg;
+        dlg.show();
     }
 
     @Override

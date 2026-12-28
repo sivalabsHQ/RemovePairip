@@ -195,7 +195,7 @@
         android:theme="@style/AppTheme">
 
         <activity     android:name="com.sivalabs.rmpairip.SmaliActivity"     android:exported="false"     android:label="Smali Hard" />
-<activity     android:name="com.buddyapps.smalifox.MainActivity"     android:exported="false"     android:label="Smali Hard"     android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+
 <activity
             android:name=".MainActivity"
             android:exported="true"

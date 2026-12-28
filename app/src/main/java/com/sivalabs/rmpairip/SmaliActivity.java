@@ -130,6 +130,18 @@ public class SmaliActivity extends Activity {
         tlp.leftMargin = dp(6);
         header.addView(title, tlp);
 
+        TextView ver = new TextView(this);
+        ver.setText("v3.26");
+        ver.setTextSize(10);
+        ver.setTextColor(Theme.color(this, R.attr.cText));
+        ver.setBackgroundResource(R.drawable.bg_pill_purple);
+        ver.setPadding(dp(6), dp(2), dp(6), dp(2));
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        vlp.leftMargin = dp(4);
+        vlp.rightMargin = dp(6);
+        header.addView(ver, vlp);
+
         TextView btnSig = pill("Signature");
         btnSig.setTextSize(11);
         btnSig.setPadding(dp(10), dp(6), dp(10), dp(6));
@@ -709,7 +721,9 @@ public class SmaliActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         sb.append(report.targetLabel != null ? report.targetLabel : currentLabel);
         sb.append(" · ").append(report.dexCount).append(" DEX · ").append(report.soCount).append(" SO");
-        sb.append("\n");
+        int autoSel = 0;
+        for (Entry e : entries()) if (isSelected(e)) autoSel++;
+        sb.append(" · ").append(autoSel).append(" auto-selected\n");
         if (report.packageName != null) sb.append(report.packageName);
         try {
             Object ds = f(report, "dexSummary");
@@ -815,6 +829,20 @@ public class SmaliActivity extends Activity {
         sel.setPadding(dp(10), dp(5), dp(10), dp(5));
         sel.setClickable(true);
         top.addView(sel);
+        if (entry.kind == 2) {
+            TextView details = new TextView(this);
+            details.setText("Details");
+            details.setTextSize(11);
+            details.setTextColor(Theme.color(this, R.attr.cAccent));
+            details.setBackgroundResource(R.drawable.bg_pill_lavender);
+            details.setPadding(dp(10), dp(5), dp(10), dp(5));
+            details.setClickable(true);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            dlp.rightMargin = dp(6);
+            top.addView(details, 0, dlp);
+            details.setOnClickListener(v -> showSignatureDetails());
+        }
         card.addView(top);
 
         // title
@@ -949,6 +977,32 @@ public class SmaliActivity extends Activity {
                 .setTitle("Signature")
                 .setMessage(sb.toString())
                 .setPositiveButton("Close", null)
+                .show();
+    }
+
+    private void showSignatureDetails() {
+        if (report == null) return;
+        Object sig = f(report, "signatureReport");
+        if (sig == null) {
+            Toast.makeText(this, "No signature report", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (java.lang.reflect.Field fl : sig.getClass().getFields()) {
+            try {
+                Object v = fl.get(sig);
+                if (v == null) continue;
+                String sv = String.valueOf(v);
+                if (sv.length() > 400) sv = sv.substring(0, 400) + "…";
+                sb.append(fl.getName()).append(" = ").append(sv).append('\n');
+            } catch (Throwable ignored) {
+            }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Signature details")
+                .setMessage(sb.toString())
+                .setPositiveButton("Close", null)
+                .setNeutralButton("Copy", (d, w) -> copyText("signature", sb.toString()))
                 .show();
     }
 

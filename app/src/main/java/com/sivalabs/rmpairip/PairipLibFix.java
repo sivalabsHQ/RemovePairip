@@ -106,7 +106,23 @@ public final class PairipLibFix {
         try {
             if (hasPairipLib(patched)) return false;
             Object[] found = null;
-            if (uri != null) {
+            // 1. the installed app: base.apk + its split apks (the lib is in the arm64 split)
+            try {
+                ApplicationInfo ai = ctx.getPackageManager().getApplicationInfo(pkg, 0);
+                if (ai != null) {
+                    if (ai.sourceDir != null) found = findInApk(new File(ai.sourceDir));
+                    if (found == null && ai.splitSourceDirs != null) {
+                        for (String sp : ai.splitSourceDirs) {
+                            if (sp == null) continue;
+                            found = findInApk(new File(sp));
+                            if (found != null) break;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            // 2. the picked .apks bundle (base.apk + splits)
+            if (found == null && uri != null) {
                 try {
                     File src = copyUri(ctx, uri);
                     found = findInBundle(src);
@@ -115,13 +131,9 @@ public final class PairipLibFix {
                 }
             }
             if (found == null) {
-                try {
-                    ApplicationInfo ai = ctx.getPackageManager().getApplicationInfo(pkg, 0);
-                    if (ai != null && ai.sourceDir != null) found = findInApk(new File(ai.sourceDir));
-                } catch (Throwable ignored) {
-                }
+                AppLog.log(ctx, "libpairipcore.so not found in the installed app / bundle");
+                return false;
             }
-            if (found == null) return false;
 
             final String entryName = (String) found[0];
             final byte[] so = (byte[]) found[1];

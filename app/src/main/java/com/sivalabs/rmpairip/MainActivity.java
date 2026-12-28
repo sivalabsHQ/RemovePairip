@@ -1116,6 +1116,15 @@ public class MainActivity extends Activity {
                 Thread.sleep(15000);
             } catch (InterruptedException ignored) {
             }
+            // stop the container process first so the dumper flushes pairip_dump.json
+            try {
+                BlackBoxCore.get().stopPackage(pkg, 0);
+            } catch (Throwable ignored) {
+            }
+            try {
+                Thread.sleep(2000);
+            } catch (InterruptedException ignored) {
+            }
             int entries = dumpEntries(pkg);
             log("auto dump round " + round + "/" + rounds + ": entries=" + entries);
             final int r = round, e = entries;
@@ -1127,7 +1136,6 @@ public class MainActivity extends Activity {
             if (entries > last) last = entries;
             else if (round >= 2) break; // no growth -> the app dies at the same point
             try {
-                BlackBoxCore.get().stopPackage(pkg, 0);
                 BlackBoxCore.get().launchApk(pkg, 0);
             } catch (Throwable ignored) {
             }

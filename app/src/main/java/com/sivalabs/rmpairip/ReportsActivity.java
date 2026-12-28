@@ -352,7 +352,10 @@ public class ReportsActivity extends Activity {
                             public void onError(Exception e) {
                                 hideLoading();
                                 String msg = String.valueOf(e == null ? null : e.getMessage());
-                                if (msg.contains("Invalid split APK set") && uri == null) {
+                                boolean needFile = msg.contains("Invalid split APK set")
+                                        || msg.contains("App not found on system")
+                                        || msg.contains("Failed to get ApplicationInfo");
+                                if (needFile && uri == null) {
                                     mainHandler.post(() -> pickApks(item));
                                 } else {
                                     mainHandler.post(() -> Toast.makeText(ReportsActivity.this,
@@ -370,7 +373,7 @@ public class ReportsActivity extends Activity {
         pendingApksItem = item;
         new AlertDialog.Builder(this)
                 .setTitle("Pick the original .apks file")
-                .setMessage("Installed app has a single APK (no split APK set).\nSelect the original .apks / .apkm bundle to patch.")
+                .setMessage("App not installed / single APK - select the original .apks / .apkm / .xapk bundle to patch.")
                 .setPositiveButton("Pick file", (d, w) -> {
                     Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                     i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -459,6 +462,10 @@ public class ReportsActivity extends Activity {
             btnDelete.setOnClickListener(v -> confirmDelete(item));
             btnEdit.setOnClickListener(v -> editJsonPath(item));
             btnPatch.setOnClickListener(v -> patch(item));
+            btnPatch.setOnLongClickListener(v -> {
+                pickApks(item);
+                return true;
+            });
             return convertView;
         }
     }

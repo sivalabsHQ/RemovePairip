@@ -69,6 +69,7 @@ public class MainActivity extends Activity {
         final boolean vInstalled;
         final boolean hasPatch;
         final boolean pairip;
+        final int kind; // 1 = LicenseCheck only, 2 = PairIP VM (dumpable)
 
         AppRow(String appName, String packageName, Drawable icon, boolean installed, boolean vInstalled, boolean hasPatch) {
             this(appName, packageName, icon, installed, vInstalled, hasPatch, false);
@@ -83,6 +84,19 @@ public class MainActivity extends Activity {
             this.vInstalled = vInstalled;
             this.hasPatch = hasPatch;
             this.pairip = pairip;
+            this.kind = pairip ? 2 : 0;
+        }
+
+        AppRow(String appName, String packageName, Drawable icon, boolean installed, boolean vInstalled,
+               boolean hasPatch, boolean pairip, int kind) {
+            this.appName = appName;
+            this.packageName = packageName;
+            this.icon = icon;
+            this.installed = installed;
+            this.vInstalled = vInstalled;
+            this.hasPatch = hasPatch;
+            this.pairip = pairip;
+            this.kind = kind;
         }
     }
 
@@ -732,7 +746,8 @@ public class MainActivity extends Activity {
                 boolean isUpdatedSystem = (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0;
                 if (isSystem && !isUpdatedSystem) continue;
 
-                if (!isPairipApp(pm, ai)) continue;
+                int kind = pairipKind(ai);
+                if (kind == 0) continue;
 
                 CharSequence label = pm.getApplicationLabel(ai);
                 String name = label != null ? label.toString() : pkg;
@@ -740,7 +755,7 @@ public class MainActivity extends Activity {
                 boolean hasPatch = findPatchedApk(pkg) != null;
                 boolean vInstalled = false;
                 try { vInstalled = BlackBoxCore.get().isInstalled(pkg, 0); } catch (Throwable ignored) {}
-                loaded.add(new AppRow(name, pkg, icon, true, vInstalled, hasPatch));
+                loaded.add(new AppRow(name, pkg, icon, true, vInstalled, hasPatch, true, kind));
             }
 
             // packages that have a dump folder but are not installed -> Install
@@ -772,6 +787,36 @@ public class MainActivity extends Activity {
                 adapter.notifyDataSetChanged();
             });
         });
+    }
+
+    /**
+     * 0 = not PairIP, 1 = PairIP LicenseCheck only (no VM -> nothing to dump), 2 = PairIP VM
+     * (libpairipcore.so present -> the dump hook can produce pairip_dump.json).
+     */
+    private int pairipKind(ApplicationInfo ai) {
+        boolean hasLib = false;
+        java.util.List<String> paths = new java.util.ArrayList<>();
+        if (ai.sourceDir != null) paths.add(ai.sourceDir);
+        if (ai.splitSourceDirs != null) {
+            for (String sp : ai.splitSourceDirs) if (sp != null) paths.add(sp);
+        }
+        for (String path : paths) {
+            try (ZipFile z = new ZipFile(path)) {
+                java.util.Enumeration<? extends java.util.zip.ZipEntry> en = z.entries();
+                while (en.hasMoreElements()) {
+                    String n = en.nextElement().getName();
+                    if (n.endsWith("libpairipcore.so")) {
+                        hasLib = true;
+                        break;
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            if (hasLib) break;
+        }
+        if (hasLib) return 2;
+        if (PAIRIP_APP_CLASS.equals(ai.className)) return 1;
+        return 0;
     }
 
     /** PairIP app = application class com.pairip.application.Application, or libpairipcore.so in the APK. */
@@ -882,7 +927,8 @@ public class MainActivity extends Activity {
 
             AppRow row = rows.get(position);
             vh.tvAppName.setText(row.appName);
-            vh.tvPackageName.setText(row.packageName);
+            vh.tvPackageName.setText(row.kind == 2 ? row.packageName + "  ·  PairIP VM"
+                    : row.kind == 1 ? row.packageName + "  ·  LicenseCheck only" : row.packageName);
             if (row.icon != null) vh.imgAppIcon.setImageDrawable(row.icon);
 
             if (row.vInstalled) {

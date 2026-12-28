@@ -26,6 +26,114 @@ public final class PairipLibFix {
 
     private PairipLibFix() {}
 
+    // ---- ELF helpers: make the restored libpairipcore.so harmless (no anti-tamper init) ----
+
+    private static long u64(byte[] b, int o) {
+        long v = 0;
+        for (int i = 7; i >= 0; i--) v = (v << 8) | (b[o + i] & 0xFF);
+        return v;
+    }
+
+    private static int u32(byte[] b, int o) {
+        return (b[o] & 0xFF) | ((b[o + 1] & 0xFF) << 8)
+                | ((b[o + 2] & 0xFF) << 16) | ((b[o + 3] & 0xFF) << 24);
+    }
+
+    private static int u16(byte[] b, int o) {
+        return (b[o] & 0xFF) | ((b[o + 1] & 0xFF) << 8);
+    }
+
+    private static void put64(byte[] b, int o, long v) {
+        for (int i = 0; i < 8; i++) b[o + i] = (byte) (v >> (8 * i));
+    }
+
+    private static void put32(byte[] b, int o, int v) {
+        b[o] = (byte) v;
+        b[o + 1] = (byte) (v >> 8);
+        b[o + 2] = (byte) (v >> 16);
+        b[o + 3] = (byte) (v >> 24);
+    }
+
+    private static int vaddrToOff(byte[] b, long vaddr) {
+        try {
+            long phoff = u64(b, 0x20);
+            int phentsize = u16(b, 0x36);
+            int phnum = u16(b, 0x38);
+            for (int i = 0; i < phnum; i++) {
+                int o = (int) (phoff + (long) i * phentsize);
+                if (u32(b, o) != 1) continue; // PT_LOAD
+                long pvaddr = u64(b, o + 16);
+                long poff = u64(b, o + 8);
+                long pfilesz = u64(b, o + 32);
+                if (vaddr >= pvaddr && vaddr < pvaddr + pfilesz) {
+                    return (int) (poff + (vaddr - pvaddr));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return -1;
+    }
+
+    /**
+     * The original libpairipcore.so runs anti-tamper code from its 7 init_array constructors and
+     * JNI_OnLoad, which SIGSEGV on a re-signed APK. Set DT_INIT_ARRAYSZ = 0 and make JNI_OnLoad
+     * return JNI_VERSION_1_6 immediately; its exports (ExecuteProgram) stay, so libhermes.so
+     * still resolves them.
+     */
+    public static byte[] neutralize(byte[] so) {
+        try {
+            if ((so[0] & 0xFF) != 0x7F || so[1] != 'E' || so[2] != 'L' || so[3] != 'F') return so;
+            if (so[4] != 2) return so; // only ELF64
+            long phoff = u64(so, 0x20);
+            int phentsize = u16(so, 0x36);
+            int phnum = u16(so, 0x38);
+            long dynOff = -1, dynSize = 0;
+            for (int i = 0; i < phnum; i++) {
+                int o = (int) (phoff + (long) i * phentsize);
+                if (u32(so, o) == 2) { // PT_DYNAMIC
+                    dynOff = u64(so, o + 8);
+                    dynSize = u64(so, o + 32);
+                    break;
+                }
+            }
+            if (dynOff < 0) return so;
+            long symtab = -1, strtab = -1, strsz = 0;
+            for (long p = dynOff; p < dynOff + dynSize; p += 16) {
+                long tag = u64(so, (int) p);
+                if (tag == 0) break;
+                long val = u64(so, (int) p + 8);
+                if (tag == 0x1b) put64(so, (int) p + 8, 0);       // DT_INIT_ARRAYSZ = 0
+                else if (tag == 6) symtab = val;                   // DT_SYMTAB
+                else if (tag == 5) strtab = val;                   // DT_STRTAB
+                else if (tag == 10) strsz = val;                   // DT_STRSZ
+            }
+            if (symtab < 0 || strtab < 0) return so;
+            int symOff = vaddrToOff(so, symtab);
+            int strOff = vaddrToOff(so, strtab);
+            if (symOff < 0 || strOff < 0) return so;
+            for (int p = symOff; p < strOff - 24; p += 24) {
+                int stName = u32(so, p);
+                if (stName <= 0 || stName >= strsz) continue;
+                StringBuilder nm = new StringBuilder();
+                for (int i = strOff + stName; i < strOff + strsz && so[i] != 0; i++) {
+                    nm.append((char) (so[i] & 0xFF));
+                }
+                if ("JNI_OnLoad".equals(nm.toString())) {
+                    long v = u64(so, p + 8);
+                    int off = vaddrToOff(so, v);
+                    if (off > 0) {
+                        put32(so, off, 0x52A00020);       // movz w0, #1, lsl #16
+                        put32(so, off + 4, 0x728000C0);   // movk w0, #6
+                        put32(so, off + 8, 0xD65F03C0);   // ret  (returns JNI_VERSION_1_6)
+                    }
+                    break;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return so;
+    }
+
     private static byte[] readAll(InputStream in) throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         byte[] buf = new byte[65536];
@@ -136,7 +244,7 @@ public final class PairipLibFix {
             }
 
             final String entryName = (String) found[0];
-            final byte[] so = (byte[]) found[1];
+            final byte[] so = neutralize((byte[]) found[1]);
 
             // rewrite the zip with the extra entry
             File tmp = new File(patched.getParentFile(), patched.getName() + ".tmp");

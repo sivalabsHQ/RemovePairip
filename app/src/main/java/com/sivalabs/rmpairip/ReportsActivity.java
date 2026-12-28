@@ -347,6 +347,10 @@ public class ReportsActivity extends Activity {
                                     PairipLibFix.restore(ReportsActivity.this, file, pkg, uri);
                                 } catch (Throwable ignored) {
                                 }
+                                try {
+                                    VmRunnerStub.stub(ReportsActivity.this, file);
+                                } catch (Throwable ignored) {
+                                }
                                 hideLoading();
                                 loadDumps();
                                 showResultDialog(file);

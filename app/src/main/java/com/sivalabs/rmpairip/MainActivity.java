@@ -25,7 +25,9 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.BufferedReader;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -157,6 +159,38 @@ public class MainActivity extends Activity {
 
     private void hideLoading() {
         if (loadingOverlay != null) loadingOverlay.setVisibility(View.GONE);
+    }
+
+    /** Read our own process log (logd lets an app read its own UID's logs) and show the BlackBox lines. */
+    private void showContainerLog(int delayMs) {
+        mainHandler.postDelayed(() -> executor.execute(() -> {
+            StringBuilder sb = new StringBuilder();
+            try {
+                Process proc = new ProcessBuilder("logcat", "-d", "-t", "500")
+                        .redirectErrorStream(true).start();
+                BufferedReader r = new BufferedReader(new InputStreamReader(proc.getInputStream()));
+                String line;
+                while ((line = r.readLine()) != null) {
+                    String low = line.toLowerCase();
+                    if (low.contains("blackbox") || low.contains("makeapplication")
+                            || low.contains("proxyactivity") || low.contains("bactivitythread")
+                            || low.contains("androidruntime") || low.contains("pairip")
+                            || low.contains("bpackagemanager") || low.contains("bprocessmanager")) {
+                        sb.append(line).append('\n');
+                        if (sb.length() > 6000) break;
+                    }
+                }
+                proc.destroy();
+            } catch (Throwable t) {
+                sb.append("logcat failed: ").append(t);
+            }
+            final String text = sb.length() == 0 ? "No matching log lines" : sb.toString();
+            mainHandler.post(() -> new android.app.AlertDialog.Builder(this)
+                    .setTitle("Container log")
+                    .setMessage(text)
+                    .setPositiveButton("Close", null)
+                    .show());
+        }), delayMs);
     }
 
     private void pickFile() {
@@ -380,9 +414,10 @@ public class MainActivity extends Activity {
                     BlackBoxCore.get().launchApk(p, 0);
                     mainHandler.post(() -> {
                         hideLoading();
-                        Toast.makeText(this, "Launched " + p + " - dump JSON will appear in Dumps",
+                        Toast.makeText(this, "Launched " + p + " - checking container log...",
                                 Toast.LENGTH_LONG).show();
                     });
+                    showContainerLog(3000);
                 } else {
                     mainHandler.post(() -> {
                         hideLoading();

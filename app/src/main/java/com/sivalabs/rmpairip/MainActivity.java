@@ -145,6 +145,7 @@ public class MainActivity extends Activity {
 
         resumePendingDump();
         checkFreshInstallCleanup();
+        refreshRootStatus();
 
         TextView btnTheme = findViewById(R.id.btnTheme);
         btnTheme.setText(Theme.isLight(this) ? "Light Theme" : "Dark Theme");
@@ -1194,6 +1195,21 @@ public class MainActivity extends Activity {
                     })
                     .setNegativeButton("OK", null)
                     .show());
+        });
+    }
+
+    /** root checker: shows "Root: rooted / not rooted" under the title. */
+    private void refreshRootStatus() {
+        executor.execute(() -> {
+            final boolean rooted = RootCheck.isRooted();
+            AppLog.log(MainActivity.this, "root check: " + (rooted ? "rooted" : "not rooted"));
+            mainHandler.post(() -> {
+                TextView tv = findViewById(R.id.tvRootStatus);
+                if (tv == null) return;
+                tv.setText(rooted ? "Root: rooted" : "Root: not rooted (Frida needs root)");
+                tv.setTextColor(Theme.color(MainActivity.this,
+                        rooted ? R.attr.cGreen : R.attr.cRed));
+            });
         });
     }
 

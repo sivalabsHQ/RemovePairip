@@ -22,7 +22,12 @@ public final class JavaDump {
 
     private JavaDump() {}
 
+    private static boolean sInstalled = false;
+
     public static void install(final Context ctx) {
+        AppLog.log(ctx, "javadump install: called (already=" + sInstalled + ")");
+        if (sInstalled) return;
+        sInstalled = true;
         try {
             top.niunaijun.blackbox.BlackBoxCore.get().addAppLifecycleCallback(
                     new top.niunaijun.blackbox.app.configuration.AppLifecycleCallback() {

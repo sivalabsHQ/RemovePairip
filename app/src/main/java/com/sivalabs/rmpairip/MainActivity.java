@@ -146,6 +146,7 @@ public class MainActivity extends Activity {
         resumePendingDump();
         checkFreshInstallCleanup();
         refreshRootStatus();
+        JavaDump.install(this);
 
         TextView btnTheme = findViewById(R.id.btnTheme);
         btnTheme.setText(Theme.isLight(this) ? "Light Theme" : "Dark Theme");

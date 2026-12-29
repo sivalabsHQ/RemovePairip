@@ -219,6 +219,7 @@ new error shows up.
 | Error | Cause | Fix |
 | --- | --- | --- |
 | Folder dialog: no scrolling | dialog content was taller than the screen | content is inside a `ScrollView` |
+| Dumps card: "Change JSON Path", "Dump lib", "Patch APK" clipped off the card edge | all three were in one horizontal row (~352dp of content in a 292dp card) | split into two rows: Change JSON Path on its own line, then Open Patched / Dump lib / Patch APK each `layout_weight="1"` |
 | Folder dialog: `SecurityException: UID…` when opening an app | a tree-handler app was given a directory URI | `FolderOpener.openHandler`: dir-handler -> dir intent, tree-handler -> `OPEN_DOCUMENT_TREE`, fallback -> launcher intent |
 | Folder dialog: many apps missing (MT Manager) | only 2 intent queries were used | queries for dir URI, `OPEN_DOCUMENT_TREE`, `resource/folder`, `GET_CONTENT` + dedupe |
 | "All apps" list caused errors | - | removed; only handler apps are listed |

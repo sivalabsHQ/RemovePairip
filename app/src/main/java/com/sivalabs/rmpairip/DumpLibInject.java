@@ -197,7 +197,10 @@ public final class DumpLibInject {
             boolean injected = false;
             try (ZipFile z = new ZipFile(apk);
                  BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(outApk))) {
-                java.util.zip.ZipOutputStream zout = new java.util.zip.ZipOutputStream(bos);
+                // ZipWriter: STORED entries get their size + crc-32 and 4 KB alignment.
+                // java.util.zip.ZipOutputStream throws "STORED entry missing size, compressed
+                // size, or crc-32" on the 446 STORED entries of a real APK.
+                ZipWriter zw = new ZipWriter(bos);
                 Enumeration<? extends ZipEntry> en = z.entries();
                 while (en.hasMoreElements()) {
                     ZipEntry e = en.nextElement();
@@ -221,27 +224,18 @@ public final class DumpLibInject {
                         }
                         src.delete();
                     }
-                    ZipEntry ne = new ZipEntry(n);
-                    ne.setMethod(e.getMethod());
-                    ne.setTime(e.getTime());
-                    zout.putNextEntry(ne);
-                    zout.write(data);
-                    zout.closeEntry();
+                    zw.add(n, data, e.getMethod() == ZipEntry.STORED);
                 }
                 if (injected) {
                     for (String abi : ABIS) {
                         try (InputStream in = ctx.getAssets().open("pairipjni/" + abi + ".so")) {
                             byte[] lib = readAll(in);
-                            ZipEntry le = new ZipEntry("lib/" + abi + "/libPairipDumper.so");
-                            le.setMethod(ZipEntry.DEFLATED);
-                            zout.putNextEntry(le);
-                            zout.write(lib);
-                            zout.closeEntry();
+                            zw.add("lib/" + abi + "/libPairipDumper.so", lib, false);
                         } catch (Throwable ignored) {
                         }
                     }
                 }
-                zout.close();
+                zw.finish();
             }
             tmpDex.delete();
             if (!injected) {

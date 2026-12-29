@@ -54,6 +54,8 @@ public class MainActivity extends Activity {
     static final String GMS_PACKAGE = "com.google.android.gms";
     private static final int REQ_FILE = 5001;
     private static final int REQ_MERGE = 5002;
+    private static final int REQ_DUMPLIB = 5003;
+    private AppRow pendingDumpLibRow;
     private static final String ACTION_INSTALL_RESULT = "com.sivalabs.rmpairip.INSTALL_RESULT";
     private BroadcastReceiver installReceiver;
     private Uri pickedUri;
@@ -214,6 +216,10 @@ public class MainActivity extends Activity {
             log("32-bit mode (armeabi-v7a): container uses the 32-bit native lib");
             Toast.makeText(this, "32-bit mode: container uses the armeabi-v7a native lib",
                     Toast.LENGTH_LONG).show();
+        }
+        if (!RmApp.containerLibPresent(this)) {
+            log("container native lib missing for ABI " + RmApp.appAbi(this)
+                    + " - x86_64 dump goes through Dump lib inject");
         }
     }
 
@@ -439,6 +445,10 @@ public class MainActivity extends Activity {
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         if (requestCode == REQ_MERGE) {
             mergeApks(data.getData());
+            return;
+        }
+        if (requestCode == REQ_DUMPLIB) {
+            runDumpLibInject(data.getData());
             return;
         }
         if (requestCode != REQ_FILE) return;
@@ -1066,6 +1076,10 @@ public class MainActivity extends Activity {
     private void launchVirtual(AppRow row) {
         log("launchVirtual " + row.packageName);
         final String pkg = row.packageName;
+        if (!RmApp.containerLibPresent(this)) {
+            startDumpLibFlow(row);
+            return;
+        }
         showLoading("Dumping " + row.appName, "Launching in container...");
         executor.execute(() -> {
             try {
@@ -1324,6 +1338,11 @@ public class MainActivity extends Activity {
     private static final String RESUME_PREFS = "dumpresume";
 
     private void autoDumpQueue(String pkg) {
+        if (!RmApp.containerLibPresent(this)) {
+            log("auto dump skipped: no libPairipDumper.so for ABI " + RmApp.appAbi(this));
+            getSharedPreferences(RESUME_PREFS, MODE_PRIVATE).edit().remove("pkg").apply();
+            return;
+        }
         getSharedPreferences(RESUME_PREFS, MODE_PRIVATE).edit()
                 .putString("pkg", pkg).apply();
         final int rounds = 5;
@@ -1389,6 +1408,138 @@ public class MainActivity extends Activity {
                                 + " \"root phone needed\".")
                         .setPositiveButton("OK", null)
                         .show();
+            }
+        });
+    }
+
+    /**
+     * x86_64 / x86: the container's native lib (libPairipDumper.so) has no build for this ABI,
+     * so the container process dies at NativeCore.<clinit> (UnsatisfiedLinkError). The dump on
+     * these ABIs goes through Dump lib inject (pairipjni has an x86_64 build).
+     */
+    private void startDumpLibFlow(final AppRow row) {
+        final String abi = RmApp.appAbi(this);
+        log("container unsupported on ABI " + abi + " - dump lib inject path");
+        getSharedPreferences("rootneed", MODE_PRIVATE).edit()
+                .putBoolean(row.packageName, false).apply();
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Container can't run on " + abi)
+                .setMessage("The container's native lib (libPairipDumper.so) is built for arm64-v8a"
+                        + " and armeabi-v7a only, so the container dies before " + row.appName
+                        + " starts on " + abi + ".\n\nOn " + abi + " the dump goes through Dump lib"
+                        + " inject: pick the original .apks / .xapk of " + row.appName + ", this"
+                        + " app adds the " + abi + " pairipjni lib, installs it as root and"
+                        + " collects the dump.\n\n(On an emulator with ARM translation you can also"
+                        + " install this app as arm64:\n"
+                        + "adb install --abi arm64-v8a rmpairip-1.0.apk)")
+                .setPositiveButton("Pick .apks", (d, w) -> {
+                    pendingDumpLibRow = row;
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    startActivityForResult(i, REQ_DUMPLIB);
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void runDumpLibInject(final Uri uri) {
+        final AppRow row = pendingDumpLibRow;
+        pendingDumpLibRow = null;
+        if (row == null) return;
+        final String pkg = row.packageName;
+        showLoading("Dump lib inject", "Reading the bundle...");
+        executor.execute(() -> {
+            try {
+                File cached = copyToCache(uri);
+                File apk = cached;
+                // a .apks / .xapk bundle -> its base.apk
+                try (ZipFile z = new ZipFile(cached)) {
+                    ZipEntry base = null;
+                    Enumeration<? extends ZipEntry> en = z.entries();
+                    while (en.hasMoreElements()) {
+                        ZipEntry e = en.nextElement();
+                        String n = e.getName();
+                        if (n.equals("base.apk") || (n.endsWith(".apk") && !n.contains("config."))) {
+                            base = e;
+                            break;
+                        }
+                    }
+                    if (base != null) {
+                        File b = new File(getCacheDir(), "inject_base.apk");
+                        try (InputStream in = z.getInputStream(base);
+                             OutputStream os = new FileOutputStream(b)) {
+                            byte[] buf = new byte[65536];
+                            int n;
+                            while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                        }
+                        apk = b;
+                    }
+                } catch (Throwable ignored) {
+                }
+                mainHandler.post(() -> updateLoading(20,
+                        "Injecting the " + RmApp.appAbi(this) + " dump lib..."));
+                File outDir = new File(DUMP_ROOT, pkg);
+                outDir.mkdirs();
+                File out = new File(outDir, pkg + "_dumplib.apk");
+                File injected0 = DumpLibInject.inject(this, apk, out);
+                if (injected0 == null) {
+                    mainHandler.post(() -> {
+                        hideLoading();
+                        Toast.makeText(this, "Inject failed - com.pairip.application.Application"
+                                + " not found in the picked file", Toast.LENGTH_LONG).show();
+                    });
+                    return;
+                }
+                File signed = ApkSignerUtil.sign(this, injected0,
+                        new File(outDir, pkg + "_dumplib_signed.apk"));
+                final File injected = signed != null ? signed : injected0;
+                log("dumplib inject: " + injected);
+                if (!RootCheck.isRooted()) {
+                    mainHandler.post(() -> {
+                        hideLoading();
+                        new android.app.AlertDialog.Builder(this)
+                                .setTitle("Dump lib injected")
+                                .setMessage(injected.getAbsolutePath()
+                                        + "\n\nInstall it as root (or with the signature check"
+                                        + " disabled), open the app, then tap the row again.")
+                                .setPositiveButton("OK", null)
+                                .show();
+                    });
+                    return;
+                }
+                mainHandler.post(() -> updateLoading(50, "Installing " + row.appName + " as root..."));
+                log("root uninstall: " + RootShell.uninstall(pkg));
+                String ins = RootShell.install(injected.getAbsolutePath());
+                log("root install: " + ins);
+                if (!ins.contains("Success")) {
+                    mainHandler.post(() -> {
+                        hideLoading();
+                        Toast.makeText(this, "Install failed: " + ins, Toast.LENGTH_LONG).show();
+                    });
+                    return;
+                }
+                mainHandler.post(() -> updateLoading(70, "Running " + row.appName + "..."));
+                RootShell.launch(pkg);
+                Thread.sleep(20000);
+                RootShell.forceStop(pkg);
+                Thread.sleep(2000);
+                mainHandler.post(() -> updateLoading(90, "Collecting the dump..."));
+                int entries = PairipJniDump.collect(this, pkg);
+                log("dumplib inject dump: entries=" + entries);
+                mainHandler.post(() -> {
+                    hideLoading();
+                    Toast.makeText(this, entries > 0
+                            ? "Dump ready · entries " + entries + " - now Patch APK"
+                            : "No dump collected - check Log", Toast.LENGTH_LONG).show();
+                    loadPairipApps();
+                });
+            } catch (Throwable t) {
+                log("dumplib inject failed: " + t);
+                mainHandler.post(() -> {
+                    hideLoading();
+                    Toast.makeText(this, "Dump lib inject failed: " + t, Toast.LENGTH_LONG).show();
+                });
             }
         });
     }

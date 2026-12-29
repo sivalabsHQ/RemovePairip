@@ -187,6 +187,7 @@ new error shows up.
 | Error | Cause | Fix |
 | --- | --- | --- |
 | Container app dies with SIGSEGV in `libpairipcore.so` | PairIP anti-tamper detects hooks / missing splits / re-signed APK | install the original `.apks` on the phone (all splits), then **Install** (container) + row tap |
+| x86_64 emulator (LDPlayer 9 / BlueStacks): `UnsatisfiedLinkError: couldn't find "libPairipDumper.so"` at `NativeCore.<clinit>`, then "root phone needed" | the container's native lib has arm64-v8a + armeabi-v7a builds only, so the container process dies before the virtual app starts | `RmApp.containerLibPresent()` (checks the app's `nativeLibraryDir` for `libPairipDumper.so`) — row tap on x86/x86_64 now skips the container and opens **Dump lib inject** (pairipjni has an x86_64 build); the false "root phone needed" flag is cleared. Container dump still needs an ARM device, or install this app as arm64 (`adb install --abi arm64-v8a`) on an emulator with ARM translation |
 | `pairip_dump.json` never appears | app died before the dump was written, or the folder was deleted | dump is per-run (36 entries); `autoDumpQueue` relaunches in rounds and reads the entries after `stopPackage` |
 | `Auto dump … entries 0` | the dumper rewrites the file during the run; the old code read it while empty | `autoDumpQueue` stops the container, waits 2 s, then counts |
 | Dump folder disappears after uninstalling the target app | `UninstallCleanupReceiver` deleted `sivalabs/pairip/<pkg>` on `PACKAGE_REMOVED` | receiver removed - nothing in the app deletes the JSON or the patched APK |

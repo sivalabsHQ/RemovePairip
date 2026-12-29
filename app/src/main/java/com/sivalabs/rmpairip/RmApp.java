@@ -1,5 +1,6 @@
 package com.sivalabs.rmpairip;
 
+import android.content.Context;
 import android.content.SharedPreferences;
 
 import com.pairip.dumper.BoxApplication;
@@ -32,6 +33,30 @@ public class RmApp extends BoxApplication {
             return (fp != null && (fp.startsWith("generic") || fp.contains("vbox") || fp.contains("emulator")))
                     || (model != null && (model.contains("sdk") || model.contains("Emulator")
                     || model.contains("BlueStacks") || model.contains("Android SDK built for")));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** The app's own ABI, from its native library folder (…/lib/x86_64 → "x86_64"). */
+    public static String appAbi(Context ctx) {
+        try {
+            String dir = ctx.getApplicationInfo().nativeLibraryDir;
+            if (dir != null && !dir.isEmpty()) return new File(dir).getName();
+        } catch (Throwable ignored) {
+        }
+        return android.os.Build.SUPPORTED_ABIS.length > 0 ? android.os.Build.SUPPORTED_ABIS[0] : "?";
+    }
+
+    /**
+     * true when the BlackBox container's native lib (libPairipDumper.so) is present for this
+     * app's ABI. It is built for arm64-v8a and armeabi-v7a only, so on x86 / x86_64 emulators
+     * the container cannot start - the x86_64 dump path is Dump lib inject (pairipjni).
+     */
+    public static boolean containerLibPresent(Context ctx) {
+        try {
+            String dir = ctx.getApplicationInfo().nativeLibraryDir;
+            return dir != null && new File(dir, "libPairipDumper.so").exists();
         } catch (Throwable t) {
             return false;
         }

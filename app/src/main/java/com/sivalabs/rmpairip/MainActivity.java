@@ -55,6 +55,7 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 5001;
     private static final int REQ_MERGE = 5002;
     private static final int REQ_DUMPLIB = 5003;
+    private static final int REQ_STORAGE_PERM = 5004;
     private AppRow pendingDumpLibRow;
     private static final String ACTION_INSTALL_RESULT = "com.sivalabs.rmpairip.INSTALL_RESULT";
     private BroadcastReceiver installReceiver;
@@ -146,6 +147,7 @@ public class MainActivity extends Activity {
         });
 
         resumePendingDump();
+        ensureDumpRoot();
         checkFreshInstallCleanup();
         refreshRootStatus();
         JavaDump.install(this);
@@ -875,12 +877,44 @@ public class MainActivity extends Activity {
 
     private void requestAllFilesAccess() {
         try {
-            if (android.os.Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-                Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                        Uri.parse("package:" + getPackageName()));
-                startActivity(i);
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                if (!Environment.isExternalStorageManager()) {
+                    Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:" + getPackageName()));
+                    startActivity(i);
+                }
+                return;
+            }
+            // Android 9/10 (LDPlayer 9 is Android 9): WRITE_EXTERNAL_STORAGE is a runtime permission,
+            // without it the sivalabs folder can never be created
+            if (checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{
+                        android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                        android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_STORAGE_PERM);
             }
         } catch (Exception ignored) {
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_STORAGE_PERM) return;
+        boolean granted = grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        log("storage permission: " + (granted ? "granted" : "denied"));
+        ensureDumpRoot();
+    }
+
+    /** Creates /storage/emulated/0/sivalabs/pairip and logs whether it worked. */
+    private void ensureDumpRoot() {
+        try {
+            boolean ok = DUMP_ROOT.isDirectory() || DUMP_ROOT.mkdirs();
+            log("sivalabs folder " + DUMP_ROOT.getAbsolutePath() + ": "
+                    + (ok ? "ready" : "FAILED (storage permission?)"));
+        } catch (Throwable t) {
+            log("sivalabs folder failed: " + t);
         }
     }
 
@@ -1455,6 +1489,16 @@ public class MainActivity extends Activity {
                 mainHandler.post(() -> updateLoading(20,
                         "Injecting the " + RmApp.appAbi(this) + " dump lib..."));
                 File outDir = new File(DUMP_ROOT, pkg);
+                if (!outDir.isDirectory() && !outDir.mkdirs()) {
+                    log("dumplib inject: cannot create " + outDir);
+                    mainHandler.post(() -> {
+                        hideLoading();
+                        Toast.makeText(this, "Cannot create " + outDir
+                                + " - grant storage permission (All files access / Storage)",
+                                Toast.LENGTH_LONG).show();
+                    });
+                    return;
+                }
                 final DumpLibBundle.Parts parts = DumpLibBundle.build(this, cached, outDir, pkg);
                 if (parts == null) {
                     mainHandler.post(() -> {

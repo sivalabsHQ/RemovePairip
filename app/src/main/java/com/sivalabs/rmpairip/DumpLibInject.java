@@ -94,17 +94,21 @@ public final class DumpLibInject {
      * @return true when the class was found and the call injected.
      */
     /**
-     * ClassDef wrapper: delegates everything to the original and swaps one method. A full
+     * ClassDef wrapper: delegates everything to the original and swaps the listed methods. A full
      * ImmutableClassDef copy of a 9k-class dex needs ~320 MB of heap (OutOfMemoryError on a
      * phone); this keeps the rewrite at ~120 MB.
      */
     private static final class RewrittenClass implements ClassDef {
         private final ClassDef base;
-        private final Method changed;
+        private final java.util.Map<String, Method> repl;
 
-        RewrittenClass(ClassDef base, Method changed) {
+        RewrittenClass(ClassDef base, java.util.Map<String, Method> repl) {
             this.base = base;
-            this.changed = changed;
+            this.repl = repl;
+        }
+
+        private static String key(Method m) {
+            return m.getName() + "|" + m.getParameterTypes().toString();
         }
 
         public String getType() { return base.getType(); }
@@ -132,14 +136,51 @@ public final class DumpLibInject {
 
         private Iterable<? extends Method> swap(Iterable<? extends Method> in) {
             List<Method> out = new ArrayList<>();
-            for (Method m : in) out.add(hit(m) ? changed : m);
+            for (Method m : in) {
+                Method r = repl.get(key(m));
+                out.add(r != null ? r : m);
+            }
             return out;
         }
+    }
 
-        private boolean hit(Method m) {
-            return m.getName().equals(changed.getName())
-                    && m.getParameterTypes().toString().equals(changed.getParameterTypes().toString());
+    /** PairIP LicenseCheck strings: the signature check and the paywall (Play Store) response. */
+    private static final String[] STUB_STRINGS = {
+            "Apk signature is invalid.", "PAYWALL_INTENT"
+    };
+
+    /** true when the method body references one of the stub strings (and returns void). */
+    private static String stubHit(Method m) {
+        MethodImplementation impl = m.getImplementation();
+        if (impl == null || !"V".equals(m.getReturnType())) return null;
+        for (Instruction insn : impl.getInstructions()) {
+            if (!(insn instanceof org.jf.dexlib2.iface.instruction.ReferenceInstruction)) continue;
+            org.jf.dexlib2.iface.reference.Reference r =
+                    ((org.jf.dexlib2.iface.instruction.ReferenceInstruction) insn).getReference();
+            if (!(r instanceof org.jf.dexlib2.iface.reference.StringReference)) continue;
+            String str = ((org.jf.dexlib2.iface.reference.StringReference) r).getString();
+            for (String needle : STUB_STRINGS) {
+                if (needle.equals(str)) return needle;
+            }
         }
+        return null;
+    }
+
+    /** Same method, body replaced by `return-void` (the PairIP signature / paywall check). */
+    private static Method stubVoid(Method m) {
+        int regs = 0;
+        for (CharSequence t : m.getParameterTypes()) {
+            String d = String.valueOf(t);
+            regs += ("J".equals(d) || "D".equals(d)) ? 2 : 1;
+        }
+        if ((m.getAccessFlags() & 0x0008) == 0) regs++; // this
+        ImmutableMethodImplementation impl = new ImmutableMethodImplementation(
+                Math.max(regs, 1),
+                Collections.singletonList(new ImmutableInstruction10x(Opcode.RETURN_VOID)),
+                null, null);
+        return new ImmutableMethod(m.getDefiningClass(), m.getName(), m.getParameters(),
+                m.getReturnType(), m.getAccessFlags(), m.getAnnotations(),
+                m.getHiddenApiRestrictions(), impl);
     }
 
     private static boolean injectDex(File in, File out) throws Exception {
@@ -147,32 +188,39 @@ public final class DumpLibInject {
         boolean changed = false;
         List<ClassDef> classes = new ArrayList<>();
         for (ClassDef cd : dex.getClasses()) {
-            if (changed || !TARGET_CLASS.equals(cd.getType())) {
-                classes.add(cd);
-                continue;
-            }
-            Method chosen = null;
-            for (String nm : new String[]{"<clinit>", "attachBaseContext", "onCreate", "<init>"}) {
-                for (Method m : cd.getDirectMethods()) {
-                    if (nm.equals(m.getName()) && m.getImplementation() != null) { chosen = m; break; }
-                }
-                if (chosen == null) {
-                    for (Method m : cd.getVirtualMethods()) {
+            java.util.Map<String, Method> repl = new java.util.HashMap<>();
+            // 1) System.loadLibrary("PairipDumper") at the start of the PairIP Application method
+            if (TARGET_CLASS.equals(cd.getType())) {
+                Method chosen = null;
+                for (String nm : new String[]{"<clinit>", "attachBaseContext", "onCreate", "<init>"}) {
+                    for (Method m : cd.getDirectMethods()) {
                         if (nm.equals(m.getName()) && m.getImplementation() != null) { chosen = m; break; }
                     }
+                    if (chosen == null) {
+                        for (Method m : cd.getVirtualMethods()) {
+                            if (nm.equals(m.getName()) && m.getImplementation() != null) { chosen = m; break; }
+                        }
+                    }
+                    if (chosen != null) break;
                 }
-                if (chosen != null) break;
+                if (chosen != null) {
+                    Method replaced = new ImmutableMethod(chosen.getDefiningClass(), chosen.getName(),
+                            chosen.getParameters(), chosen.getReturnType(), chosen.getAccessFlags(),
+                            chosen.getAnnotations(), chosen.getHiddenApiRestrictions(),
+                            withLoadLibrary(chosen.getImplementation()));
+                    repl.put(RewrittenClass.key(chosen), replaced);
+                    changed = true;
+                }
             }
-            if (chosen == null) {
-                classes.add(cd);
-                continue;
+            // 2) stub the PairIP LicenseCheck: the APK signature check (throws on our re-signed
+            //    APK) and the paywall response (opens the Play Store page instead of running)
+            for (Method m : cd.getDirectMethods()) {
+                if (stubHit(m) != null) { repl.put(RewrittenClass.key(m), stubVoid(m)); changed = true; }
             }
-            Method replaced = new ImmutableMethod(chosen.getDefiningClass(), chosen.getName(),
-                    chosen.getParameters(), chosen.getReturnType(), chosen.getAccessFlags(),
-                    chosen.getAnnotations(), chosen.getHiddenApiRestrictions(),
-                    withLoadLibrary(chosen.getImplementation()));
-            classes.add(new RewrittenClass(cd, replaced));
-            changed = true;
+            for (Method m : cd.getVirtualMethods()) {
+                if (stubHit(m) != null) { repl.put(RewrittenClass.key(m), stubVoid(m)); changed = true; }
+            }
+            classes.add(repl.isEmpty() ? cd : new RewrittenClass(cd, repl));
         }
         if (!changed) return false;
         final java.util.Set<ClassDef> set = new java.util.LinkedHashSet<>(classes);

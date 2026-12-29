@@ -230,7 +230,9 @@ public final class DumpLibInject {
                     for (String abi : ABIS) {
                         try (InputStream in = ctx.getAssets().open("pairipjni/" + abi + ".so")) {
                             byte[] lib = readAll(in);
-                            zw.add("lib/" + abi + "/libPairipDumper.so", lib, false);
+                            // store=true: the target has extractNativeLibs=false, native libs must
+                            // be uncompressed and 4 KB aligned or the install fails
+                            zw.add("lib/" + abi + "/libPairipDumper.so", lib, true);
                         } catch (Throwable ignored) {
                         }
                     }

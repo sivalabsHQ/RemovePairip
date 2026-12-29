@@ -23,10 +23,13 @@ public final class DumpLibBundle {
     public static final class Parts {
         public final File base;
         public final List<File> all;
+        /** the untouched original base + splits, to reinstall when the install fails. */
+        public final List<File> originals;
 
-        Parts(File base, List<File> all) {
+        Parts(File base, List<File> all, List<File> originals) {
             this.base = base;
             this.all = all;
+            this.originals = originals;
         }
     }
 
@@ -97,8 +100,11 @@ public final class DumpLibBundle {
                     AppLog.log(ctx, "dumplib split sign failed, skipped: " + s.getName());
                 }
             }
+            List<File> originals = new ArrayList<>();
+            originals.add(baseSrc);
+            originals.addAll(splitSrcs);
             AppLog.log(ctx, "dumplib bundle: base + " + (all.size() - 1) + " split(s)");
-            return new Parts(base, all);
+            return new Parts(base, all, originals);
         } catch (Throwable t) {
             AppLog.log(ctx, "dumplib bundle failed: " + t);
             return null;

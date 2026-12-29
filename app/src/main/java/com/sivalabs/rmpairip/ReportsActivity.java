@@ -327,7 +327,7 @@ public class ReportsActivity extends Activity {
     }
 
     /** Root flow: install the injected APK, launch the app, wait, then collect the JSON. */
-    private void autoInstallAndDump(final DumpItem item, final java.util.List<File> apks) {
+    private void autoInstallAndDump(final DumpItem item, final DumpLibBundle.Parts parts) {
         showLoading("Dump lib", "Installing the injected APK...");
         executor.execute(() -> {
             try {
@@ -335,13 +335,21 @@ public class ReportsActivity extends Activity {
                 AppLog.log(this, "root uninstall: " + out);
                 mainHandler.post(() -> updateLoading(30, "Installing..."));
                 java.util.List<String> paths = new java.util.ArrayList<>();
-                for (File f : apks) paths.add(f.getAbsolutePath());
+                for (File f : parts.all) paths.add(f.getAbsolutePath());
                 String ins = RootShell.installMultiple(paths);
                 AppLog.log(this, "root install: " + ins);
                 if (!ins.contains("Success")) {
+                    java.util.List<String> orig = new java.util.ArrayList<>();
+                    for (File f : parts.originals) orig.add(f.getAbsolutePath());
+                    String back = RootShell.installMultiple(orig);
+                    AppLog.log(this, "install failed, original restored: " + back);
                     mainHandler.post(() -> {
                         hideLoading();
-                        Toast.makeText(this, "Install failed: " + ins, Toast.LENGTH_LONG).show();
+                        new AlertDialog.Builder(this)
+                                .setTitle("Install failed")
+                                .setMessage(ins + "\n\nOriginal app restored: " + back)
+                                .setPositiveButton("OK", null)
+                                .show();
                     });
                     return;
                 }
@@ -553,7 +561,7 @@ public class ReportsActivity extends Activity {
                                     .setPositiveButton(root ? "Install & Run" : "Open Location",
                                             (d2, w2) -> {
                                                 if (root) {
-                                                    autoInstallAndDump(item, parts.all);
+                                                    autoInstallAndDump(item, parts);
                                                 } else {
                                                     openLocation(parts.base);
                                                 }

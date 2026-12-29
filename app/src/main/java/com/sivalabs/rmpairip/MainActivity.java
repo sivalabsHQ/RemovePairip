@@ -1531,9 +1531,18 @@ public class MainActivity extends Activity {
                 String ins = RootShell.installMultiple(paths);
                 log("root install: " + ins);
                 if (!ins.contains("Success")) {
+                    // never leave the app uninstalled: put the untouched original back
+                    java.util.List<String> orig = new java.util.ArrayList<>();
+                    for (File f : parts.originals) orig.add(f.getAbsolutePath());
+                    String back = RootShell.installMultiple(orig);
+                    log("install failed, original restored: " + back);
                     mainHandler.post(() -> {
                         hideLoading();
-                        Toast.makeText(this, "Install failed: " + ins, Toast.LENGTH_LONG).show();
+                        new android.app.AlertDialog.Builder(this)
+                                .setTitle("Install failed")
+                                .setMessage(ins + "\n\nOriginal app restored: " + back)
+                                .setPositiveButton("OK", null)
+                                .show();
                     });
                     return;
                 }

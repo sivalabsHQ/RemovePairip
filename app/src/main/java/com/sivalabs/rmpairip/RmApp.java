@@ -24,11 +24,29 @@ public class RmApp extends BoxApplication {
         return false;
     }
 
+    /** true on an emulator (BlueStacks etc.) - PairIP checks the build fingerprint there. */
+    public static boolean isEmulator() {
+        try {
+            String fp = android.os.Build.FINGERPRINT;
+            String model = android.os.Build.MODEL;
+            return (fp != null && (fp.startsWith("generic") || fp.contains("vbox") || fp.contains("emulator")))
+                    || (model != null && (model.contains("sdk") || model.contains("Emulator")
+                    || model.contains("BlueStacks") || model.contains("Android SDK built for")));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     @Override
     public void onCreate() {
-        super.onCreate();
+        try {
+            super.onCreate();
+        } catch (Throwable t) {
+            // e.g. on an x86 emulator the BlackBox native lib cannot load - keep the app usable
+            AppLog.log(this, "container init failed: " + t);
+        }
         AppLog.log(this, "ABI: " + java.util.Arrays.toString(android.os.Build.SUPPORTED_ABIS)
-                + " process64=" + is64Bit());
+                + " process64=" + is64Bit() + " emulator=" + isEmulator());
         installCrashLogger();
         JavaDump.install(this);
         PairipJniDump.load(this);

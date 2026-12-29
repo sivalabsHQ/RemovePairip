@@ -265,18 +265,31 @@ public class ReportsActivity extends Activity {
         executor.execute(() -> {
             int left = DexScan.countVmRunnerInvokes(file.getAbsolutePath());
             AppLog.log(this, "patch result " + file.getName() + " vmrunnerLeft=" + left);
-            mainHandler.post(() -> showResultDialogUi(file, left));
+            File signed = null;
+            try {
+                File out = new File(file.getParentFile(),
+                        file.getName().replace(".apk", "") + "_signed.apk");
+                signed = ApkSignerUtil.sign(ReportsActivity.this, file, out);
+            } catch (Throwable ignored) {
+            }
+            final File s = signed;
+            mainHandler.post(() -> showResultDialogUi(s != null ? s : file, left, s != null));
         });
     }
 
     private void showResultDialogUi(final File file, final int vmRunnerLeft) {
+        showResultDialogUi(file, vmRunnerLeft, false);
+    }
+
+    private void showResultDialogUi(final File file, final int vmRunnerLeft, final boolean signed) {
         mainHandler.post(() -> {
             View v = LayoutInflater.from(this).inflate(R.layout.dialog_result, null);
             TextView tvPath = v.findViewById(R.id.tvResultPath);
             tvPath.setText(file.getAbsolutePath());
             TextView tvNote = v.findViewById(R.id.tvResultNote);
             if (tvNote != null) {
-                tvNote.setText("Unsigned APK - sign it before installing (e.g. apksigner / MT Manager)"
+                tvNote.setText((signed ? "Signed (debug key, v2/v3) - tap Install to install with root"
+                        : "Unsigned APK - sign it before installing (e.g. apksigner / MT Manager)")
                         + "\nTap Open Location to open the folder in the file manager"
                         + (vmRunnerLeft > 0
                         ? "\n\nPairIP: " + vmRunnerLeft + " VMRunner call(s) left un-restored"
@@ -290,7 +303,18 @@ public class ReportsActivity extends Activity {
             btnClose.setOnClickListener(x -> dlg.dismiss());
             btnOpen.setOnClickListener(x -> {
                 dlg.dismiss();
-                openLocation(file);
+                if (signed && RootCheck.isRooted()) {
+                    Toast.makeText(this, "Installing...", Toast.LENGTH_SHORT).show();
+                    executor.execute(() -> {
+                        final String r = RootShell.install(file.getAbsolutePath());
+                        AppLog.log(this, "root install " + file.getName() + ": " + r);
+                        mainHandler.post(() -> Toast.makeText(this,
+                                r.contains("Success") ? "Installed" : ("Install: " + r),
+                                Toast.LENGTH_LONG).show());
+                    });
+                } else {
+                    openLocation(file);
+                }
             });
             try {
                 if (dlg.getWindow() != null) {
@@ -299,6 +323,48 @@ public class ReportsActivity extends Activity {
             } catch (Throwable ignored) {
             }
             dlg.show();
+        });
+    }
+
+    /** Root flow: install the injected APK, launch the app, wait, then collect the JSON. */
+    private void autoInstallAndDump(final DumpItem item, final File apk) {
+        showLoading("Dump lib", "Installing the injected APK...");
+        executor.execute(() -> {
+            try {
+                String out = RootShell.uninstall(item.packageName);
+                AppLog.log(this, "root uninstall: " + out);
+                mainHandler.post(() -> updateLoading(30, "Installing..."));
+                String ins = RootShell.install(apk.getAbsolutePath());
+                AppLog.log(this, "root install: " + ins);
+                if (!ins.contains("Success")) {
+                    mainHandler.post(() -> {
+                        hideLoading();
+                        Toast.makeText(this, "Install failed: " + ins, Toast.LENGTH_LONG).show();
+                    });
+                    return;
+                }
+                mainHandler.post(() -> updateLoading(45, "Launching the app..."));
+                RootShell.launch(item.packageName);
+                Thread.sleep(20000);
+                RootShell.forceStop(item.packageName);
+                Thread.sleep(2000);
+                mainHandler.post(() -> updateLoading(80, "Collecting the dump..."));
+                int entries = PairipJniDump.collect(this, item.packageName);
+                AppLog.log(this, "auto dump (root): entries=" + entries);
+                mainHandler.post(() -> {
+                    hideLoading();
+                    Toast.makeText(this, entries > 0
+                            ? "Dump ready · entries " + entries + " - now Patch APK"
+                            : "No dump collected - check Log", Toast.LENGTH_LONG).show();
+                    loadDumps();
+                });
+            } catch (Throwable t) {
+                AppLog.log(this, "auto install/dump failed: " + t);
+                mainHandler.post(() -> {
+                    hideLoading();
+                    Toast.makeText(this, "Failed: " + t, Toast.LENGTH_LONG).show();
+                });
+            }
         });
     }
 
@@ -492,15 +558,26 @@ public class ReportsActivity extends Activity {
                             Toast.makeText(this, "Inject failed - com.pairip.application.Application"
                                     + " not found in the picked file", Toast.LENGTH_LONG).show();
                         } else {
+                            final boolean root = RootCheck.isRooted();
                             new AlertDialog.Builder(this)
                                     .setTitle("Dump lib injected")
                                     .setMessage(res.getAbsolutePath()
-                                            + "\n\n1) Install it with the signature check disabled"
+                                            + (root
+                                            ? "\n\nTap Install & Run: the app is installed and opened,"
+                                            + " the dump lands in MT2/dictionary and is collected"
+                                            + " automatically."
+                                            : "\n\n1) Install it with the signature check disabled"
                                             + " (CorePatch / LSPosed)\n2) Open the app and let it run"
                                             + " (the dump is written to MT2/dictionary)\n3) Come back,"
-                                            + " tap the row - the JSON is collected automatically.")
-                                    .setPositiveButton("Open Location",
-                                            (d2, w2) -> openLocation(res))
+                                            + " tap the row - the JSON is collected automatically."))
+                                    .setPositiveButton(root ? "Install & Run" : "Open Location",
+                                            (d2, w2) -> {
+                                                if (root) {
+                                                    autoInstallAndDump(item, res);
+                                                } else {
+                                                    openLocation(res);
+                                                }
+                                            })
                                     .setNegativeButton("Close", null)
                                     .show();
                         }

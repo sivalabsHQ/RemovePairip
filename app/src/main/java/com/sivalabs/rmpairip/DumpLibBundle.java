@@ -3,6 +3,7 @@ package com.sivalabs.rmpairip;
 import android.content.Context;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -82,32 +83,69 @@ public final class DumpLibBundle {
                 // a single .apk is not a zip of apks - it is the base itself
             }
             if (baseSrc == null) baseSrc = bundle;
-
-            outDir.mkdirs();
-            File injected = DumpLibInject.inject(ctx, baseSrc, new File(outDir, pkg + "_dumplib.apk"));
-            if (injected == null) return null;
-            File signed = ApkSignerUtil.sign(ctx, injected,
-                    new File(outDir, pkg + "_dumplib_signed.apk"));
-            File base = signed != null ? signed : injected;
-
-            List<File> all = new ArrayList<>();
-            all.add(base);
-            for (File s : splitSrcs) {
-                File ss = ApkSignerUtil.sign(ctx, s, new File(parts, "signed_" + s.getName()));
-                if (ss != null) {
-                    all.add(ss);
-                } else {
-                    AppLog.log(ctx, "dumplib split sign failed, skipped: " + s.getName());
-                }
-            }
-            List<File> originals = new ArrayList<>();
-            originals.add(baseSrc);
-            originals.addAll(splitSrcs);
-            AppLog.log(ctx, "dumplib bundle: base + " + (all.size() - 1) + " split(s)");
-            return new Parts(base, all, originals);
+            return fromParts(ctx, baseSrc, splitSrcs, outDir, pkg);
         } catch (Throwable t) {
             AppLog.log(ctx, "dumplib bundle failed: " + t);
             return null;
         }
+    }
+
+    /**
+     * The target app is already installed on the phone: use its own base.apk + split APKs
+     * (ApplicationInfo.sourceDir / splitSourceDirs) - no .apks picker needed.
+     * The files are copied first: the install uninstalls the app, so /data/app/... goes away.
+     */
+    public static Parts buildFromApks(Context ctx, List<File> apks, File outDir, String pkg) {
+        try {
+            File parts = new File(ctx.getCacheDir(), "inject_parts");
+            deleteTree(parts);
+            parts.mkdirs();
+            File baseSrc = null;
+            List<File> splitSrcs = new ArrayList<>();
+            for (File src : apks) {
+                if (src == null || !src.isFile()) continue;
+                String n = src.getName();
+                File f = new File(parts, n);
+                copy(new FileInputStream(src), f);
+                if (baseSrc == null && (n.startsWith("base") || !n.contains("config."))) {
+                    baseSrc = f;
+                } else {
+                    splitSrcs.add(f);
+                }
+            }
+            if (baseSrc == null) return null;
+            AppLog.log(ctx, "dumplib: using the installed app (" + (1 + splitSrcs.size()) + " apk(s))");
+            return fromParts(ctx, baseSrc, splitSrcs, outDir, pkg);
+        } catch (Throwable t) {
+            AppLog.log(ctx, "dumplib installed-apk failed: " + t);
+            return null;
+        }
+    }
+
+    private static Parts fromParts(Context ctx, File baseSrc, List<File> splitSrcs,
+                                   File outDir, String pkg) {
+        outDir.mkdirs();
+        File injected = DumpLibInject.inject(ctx, baseSrc, new File(outDir, pkg + "_dumplib.apk"));
+        if (injected == null) return null;
+        File signed = ApkSignerUtil.sign(ctx, injected,
+                new File(outDir, pkg + "_dumplib_signed.apk"));
+        File base = signed != null ? signed : injected;
+
+        List<File> all = new ArrayList<>();
+        all.add(base);
+        for (File s : splitSrcs) {
+            File ss = ApkSignerUtil.sign(ctx, s, new File(new File(ctx.getCacheDir(), "inject_parts"),
+                    "signed_" + s.getName()));
+            if (ss != null) {
+                all.add(ss);
+            } else {
+                AppLog.log(ctx, "dumplib split sign failed, skipped: " + s.getName());
+            }
+        }
+        List<File> originals = new ArrayList<>();
+        originals.add(baseSrc);
+        originals.addAll(splitSrcs);
+        AppLog.log(ctx, "dumplib bundle: base + " + (all.size() - 1) + " split(s)");
+        return new Parts(base, all, originals);
     }
 }

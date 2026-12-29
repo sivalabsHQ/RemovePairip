@@ -1455,6 +1455,13 @@ public class MainActivity extends Activity {
         log("container unsupported on ABI " + RmApp.appAbi(this) + " - dump lib inject path");
         getSharedPreferences("rootneed", MODE_PRIVATE).edit()
                 .putBoolean(row.packageName, false).apply();
+        // the target app is installed on the phone: use its own base + splits, no picker
+        java.util.List<File> installed = installedApks(row.packageName);
+        if (!installed.isEmpty()) {
+            log("dumplib: using installed apks " + installed.size());
+            runDumpLibInjectApks(row, installed);
+            return;
+        }
         pendingDumpLibRow = row;
         try {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -1466,6 +1473,57 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** the installed app's base.apk + split APKs (sourceDir / splitSourceDirs). */
+    private java.util.List<File> installedApks(String pkg) {
+        java.util.List<File> out = new java.util.ArrayList<>();
+        try {
+            android.content.pm.ApplicationInfo ai = getPackageManager().getApplicationInfo(pkg, 0);
+            if (ai.sourceDir != null) out.add(new File(ai.sourceDir));
+            if (ai.splitSourceDirs != null) {
+                for (String s : ai.splitSourceDirs) if (s != null) out.add(new File(s));
+            }
+        } catch (Throwable t) {
+            log("installed apks lookup failed: " + t);
+        }
+        return out;
+    }
+
+    /** creates sivalabs/pairip/<pkg> or shows the storage-permission toast. */
+    private boolean ensureOutDir(final File outDir) {
+        if (outDir.isDirectory() || outDir.mkdirs()) return true;
+        log("dumplib inject: cannot create " + outDir);
+        mainHandler.post(() -> {
+            hideLoading();
+            Toast.makeText(this, "Cannot create " + outDir
+                    + " - grant storage permission (All files access / Storage)",
+                    Toast.LENGTH_LONG).show();
+        });
+        return false;
+    }
+
+    /** x86_64: inject from the installed app's own apks (no .apks picker). */
+    private void runDumpLibInjectApks(final AppRow row, final java.util.List<File> apks) {
+        final String pkg = row.packageName;
+        showLoading("Dump lib inject", "Reading the installed app...");
+        executor.execute(() -> {
+            try {
+                File outDir = new File(DUMP_ROOT, pkg);
+                if (!ensureOutDir(outDir)) return;
+                mainHandler.post(() -> updateLoading(20,
+                        "Injecting the " + RmApp.appAbi(this) + " dump lib..."));
+                final DumpLibBundle.Parts parts =
+                        DumpLibBundle.buildFromApks(this, apks, outDir, pkg);
+                finishDumpLibInject(row, parts);
+            } catch (Throwable t) {
+                log("dumplib inject failed: " + t);
+                mainHandler.post(() -> {
+                    hideLoading();
+                    Toast.makeText(this, "Dump lib inject failed: " + t, Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
     private void runDumpLibInject(final Uri uri) {
         final AppRow row = pendingDumpLibRow;
         pendingDumpLibRow = null;
@@ -1475,84 +1533,12 @@ public class MainActivity extends Activity {
         executor.execute(() -> {
             try {
                 File cached = copyToCache(uri);
+                File outDir = new File(DUMP_ROOT, pkg);
+                if (!ensureOutDir(outDir)) return;
                 mainHandler.post(() -> updateLoading(20,
                         "Injecting the " + RmApp.appAbi(this) + " dump lib..."));
-                File outDir = new File(DUMP_ROOT, pkg);
-                if (!outDir.isDirectory() && !outDir.mkdirs()) {
-                    log("dumplib inject: cannot create " + outDir);
-                    mainHandler.post(() -> {
-                        hideLoading();
-                        Toast.makeText(this, "Cannot create " + outDir
-                                + " - grant storage permission (All files access / Storage)",
-                                Toast.LENGTH_LONG).show();
-                    });
-                    return;
-                }
                 final DumpLibBundle.Parts parts = DumpLibBundle.build(this, cached, outDir, pkg);
-                if (parts == null) {
-                    mainHandler.post(() -> {
-                        hideLoading();
-                        Toast.makeText(this, (DumpLibInject.lastError != null
-                                ? "Inject failed: " + DumpLibInject.lastError
-                                : "Inject failed - com.pairip.application.Application"
-                                + " not found in the picked file"), Toast.LENGTH_LONG).show();
-                    });
-                    return;
-                }
-                log("dumplib inject: " + parts.base + " (" + parts.all.size() + " apk(s))");
-                if (!RootCheck.isRooted()) {
-                    mainHandler.post(() -> {
-                        hideLoading();
-                        new android.app.AlertDialog.Builder(this)
-                                .setTitle("Dump lib injected")
-                                .setMessage(parts.base.getAbsolutePath()
-                                        + "\n\nInstall it as root (or with the signature check"
-                                        + " disabled), open the app, then tap the row again.")
-                                .setPositiveButton("OK", null)
-                                .show();
-                    });
-                    return;
-                }
-                mainHandler.post(() -> updateLoading(50, "Installing " + row.appName + " as root..."));
-                log("root uninstall: " + RootShell.uninstall(pkg));
-                java.util.List<String> paths = new java.util.ArrayList<>();
-                for (File f : parts.all) paths.add(f.getAbsolutePath());
-                String ins = RootShell.installMultiple(paths);
-                log("root install: " + ins);
-                if (!ins.contains("Success")) {
-                    // never leave the app uninstalled: put the untouched original back
-                    java.util.List<String> orig = new java.util.ArrayList<>();
-                    for (File f : parts.originals) orig.add(f.getAbsolutePath());
-                    String back = RootShell.installMultiple(orig);
-                    log("install failed, original restored: " + back);
-                    mainHandler.post(() -> {
-                        hideLoading();
-                        new android.app.AlertDialog.Builder(this)
-                                .setTitle("Install failed")
-                                .setMessage(ins + "\n\nOriginal app restored: " + back)
-                                .setPositiveButton("OK", null)
-                                .show();
-                    });
-                    return;
-                }
-                mainHandler.post(() -> updateLoading(70, "Running " + row.appName + "..."));
-                RootShell.launch(pkg);
-                Thread.sleep(3000);
-                log("launched " + pkg + " pid=" + RootShell.sh("pidof " + pkg).trim());
-                Thread.sleep(17000);
-                log("after 20s pid=" + RootShell.sh("pidof " + pkg).trim());
-                RootShell.forceStop(pkg);
-                Thread.sleep(2000);
-                mainHandler.post(() -> updateLoading(90, "Collecting the dump..."));
-                int entries = PairipJniDump.collect(this, pkg);
-                log("dumplib inject dump: entries=" + entries);
-                mainHandler.post(() -> {
-                    hideLoading();
-                    Toast.makeText(this, entries > 0
-                            ? "Dump ready · entries " + entries + " - now Patch APK"
-                            : "No dump collected - check Log", Toast.LENGTH_LONG).show();
-                    loadPairipApps();
-                });
+                finishDumpLibInject(row, parts);
             } catch (Throwable t) {
                 log("dumplib inject failed: " + t);
                 mainHandler.post(() -> {
@@ -1560,6 +1546,84 @@ public class MainActivity extends Activity {
                     Toast.makeText(this, "Dump lib inject failed: " + t, Toast.LENGTH_LONG).show();
                 });
             }
+        });
+    }
+
+    /** runs on the executor thread: sign check -> root install -> launch -> collect the dump. */
+    private void finishDumpLibInject(final AppRow row, final DumpLibBundle.Parts parts) {
+        final String pkg = row.packageName;
+        if (parts == null) {
+            mainHandler.post(() -> {
+                hideLoading();
+                Toast.makeText(this, (DumpLibInject.lastError != null
+                        ? "Inject failed: " + DumpLibInject.lastError
+                        : "Inject failed - com.pairip.application.Application"
+                        + " not found in the base apk"), Toast.LENGTH_LONG).show();
+            });
+            return;
+        }
+        log("dumplib inject: " + parts.base + " (" + parts.all.size() + " apk(s))");
+        if (!RootCheck.isRooted()) {
+            mainHandler.post(() -> {
+                hideLoading();
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("Dump lib injected")
+                        .setMessage(parts.base.getAbsolutePath()
+                                + "\n\nInstall it as root (or with the signature check"
+                                + " disabled), open the app, then tap the row again.")
+                        .setPositiveButton("OK", null)
+                        .show();
+            });
+            return;
+        }
+        mainHandler.post(() -> updateLoading(50, "Installing " + row.appName + " as root..."));
+        log("root uninstall: " + RootShell.uninstall(pkg));
+        java.util.List<String> paths = new java.util.ArrayList<>();
+        for (File f : parts.all) paths.add(f.getAbsolutePath());
+        String ins = RootShell.installMultiple(paths);
+        log("root install: " + ins);
+        if (!ins.contains("Success")) {
+            // never leave the app uninstalled: put the untouched original back
+            java.util.List<String> orig = new java.util.ArrayList<>();
+            for (File f : parts.originals) orig.add(f.getAbsolutePath());
+            String back = RootShell.installMultiple(orig);
+            log("install failed, original restored: " + back);
+            mainHandler.post(() -> {
+                hideLoading();
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("Install failed")
+                        .setMessage(ins + "\n\nOriginal app restored: " + back)
+                        .setPositiveButton("OK", null)
+                        .show();
+            });
+            return;
+        }
+        mainHandler.post(() -> updateLoading(70, "Running " + row.appName + "..."));
+        RootShell.launch(pkg);
+        try {
+            Thread.sleep(3000);
+        } catch (InterruptedException ignored) {
+        }
+        log("launched " + pkg + " pid=" + RootShell.sh("pidof " + pkg).trim());
+        try {
+            Thread.sleep(17000);
+        } catch (InterruptedException ignored) {
+        }
+        log("after 20s pid=" + RootShell.sh("pidof " + pkg).trim());
+        RootShell.forceStop(pkg);
+        try {
+            Thread.sleep(2000);
+        } catch (InterruptedException ignored) {
+        }
+        mainHandler.post(() -> updateLoading(90, "Collecting the dump..."));
+        int entries = PairipJniDump.collect(this, pkg);
+        log("dumplib inject dump: entries=" + entries);
+        mainHandler.post(() -> {
+            hideLoading();
+            Toast.makeText(this, entries > 0
+                    ? "Dump ready · entries " + entries + " - now Patch APK"
+                    : "No dump collected - check Log", Toast.LENGTH_LONG).show();
+            loadPairipApps();
         });
     }
 

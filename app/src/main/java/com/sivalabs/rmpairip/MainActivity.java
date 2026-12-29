@@ -1452,38 +1452,11 @@ public class MainActivity extends Activity {
         executor.execute(() -> {
             try {
                 File cached = copyToCache(uri);
-                File apk = cached;
-                // a .apks / .xapk bundle -> its base.apk
-                try (ZipFile z = new ZipFile(cached)) {
-                    ZipEntry base = null;
-                    Enumeration<? extends ZipEntry> en = z.entries();
-                    while (en.hasMoreElements()) {
-                        ZipEntry e = en.nextElement();
-                        String n = e.getName();
-                        if (n.equals("base.apk") || (n.endsWith(".apk") && !n.contains("config."))) {
-                            base = e;
-                            break;
-                        }
-                    }
-                    if (base != null) {
-                        File b = new File(getCacheDir(), "inject_base.apk");
-                        try (InputStream in = z.getInputStream(base);
-                             OutputStream os = new FileOutputStream(b)) {
-                            byte[] buf = new byte[65536];
-                            int n;
-                            while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
-                        }
-                        apk = b;
-                    }
-                } catch (Throwable ignored) {
-                }
                 mainHandler.post(() -> updateLoading(20,
                         "Injecting the " + RmApp.appAbi(this) + " dump lib..."));
                 File outDir = new File(DUMP_ROOT, pkg);
-                outDir.mkdirs();
-                File out = new File(outDir, pkg + "_dumplib.apk");
-                File injected0 = DumpLibInject.inject(this, apk, out);
-                if (injected0 == null) {
+                final DumpLibBundle.Parts parts = DumpLibBundle.build(this, cached, outDir, pkg);
+                if (parts == null) {
                     mainHandler.post(() -> {
                         hideLoading();
                         Toast.makeText(this, "Inject failed - com.pairip.application.Application"
@@ -1491,16 +1464,13 @@ public class MainActivity extends Activity {
                     });
                     return;
                 }
-                File signed = ApkSignerUtil.sign(this, injected0,
-                        new File(outDir, pkg + "_dumplib_signed.apk"));
-                final File injected = signed != null ? signed : injected0;
-                log("dumplib inject: " + injected);
+                log("dumplib inject: " + parts.base + " (" + parts.all.size() + " apk(s))");
                 if (!RootCheck.isRooted()) {
                     mainHandler.post(() -> {
                         hideLoading();
                         new android.app.AlertDialog.Builder(this)
                                 .setTitle("Dump lib injected")
-                                .setMessage(injected.getAbsolutePath()
+                                .setMessage(parts.base.getAbsolutePath()
                                         + "\n\nInstall it as root (or with the signature check"
                                         + " disabled), open the app, then tap the row again.")
                                 .setPositiveButton("OK", null)
@@ -1510,7 +1480,9 @@ public class MainActivity extends Activity {
                 }
                 mainHandler.post(() -> updateLoading(50, "Installing " + row.appName + " as root..."));
                 log("root uninstall: " + RootShell.uninstall(pkg));
-                String ins = RootShell.install(injected.getAbsolutePath());
+                java.util.List<String> paths = new java.util.ArrayList<>();
+                for (File f : parts.all) paths.add(f.getAbsolutePath());
+                String ins = RootShell.installMultiple(paths);
                 log("root install: " + ins);
                 if (!ins.contains("Success")) {
                     mainHandler.post(() -> {

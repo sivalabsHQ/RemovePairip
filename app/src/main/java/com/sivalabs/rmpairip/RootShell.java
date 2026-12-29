@@ -31,6 +31,13 @@ public final class RootShell {
         return sh("pm install -r -d " + q(apkPath));
     }
 
+    /** base + splits in one install (a split bundle such as split_config.x86_64.apk). */
+    public static String installMultiple(java.util.List<String> apkPaths) {
+        StringBuilder sb = new StringBuilder("pm install-multiple -r -d");
+        for (String p : apkPaths) sb.append(' ').append(q(p));
+        return sh(sb.toString());
+    }
+
     public static String uninstall(String pkg) {
         return sh("pm uninstall " + pkg);
     }

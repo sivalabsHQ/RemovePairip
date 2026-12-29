@@ -327,14 +327,16 @@ public class ReportsActivity extends Activity {
     }
 
     /** Root flow: install the injected APK, launch the app, wait, then collect the JSON. */
-    private void autoInstallAndDump(final DumpItem item, final File apk) {
+    private void autoInstallAndDump(final DumpItem item, final java.util.List<File> apks) {
         showLoading("Dump lib", "Installing the injected APK...");
         executor.execute(() -> {
             try {
                 String out = RootShell.uninstall(item.packageName);
                 AppLog.log(this, "root uninstall: " + out);
                 mainHandler.post(() -> updateLoading(30, "Installing..."));
-                String ins = RootShell.install(apk.getAbsolutePath());
+                java.util.List<String> paths = new java.util.ArrayList<>();
+                for (File f : apks) paths.add(f.getAbsolutePath());
+                String ins = RootShell.installMultiple(paths);
                 AppLog.log(this, "root install: " + ins);
                 if (!ins.contains("Success")) {
                     mainHandler.post(() -> {
@@ -523,45 +525,21 @@ public class ReportsActivity extends Activity {
                         int n;
                         while (in != null && (n = in.read(buf)) > 0) os.write(buf, 0, n);
                     }
-                    File apk = cached;
-                    // a .apks/.xapk bundle -> use its base.apk
-                    try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(cached)) {
-                        java.util.zip.ZipEntry base = null;
-                        java.util.Enumeration<? extends java.util.zip.ZipEntry> en = z.entries();
-                        while (en.hasMoreElements()) {
-                            java.util.zip.ZipEntry e = en.nextElement();
-                            String n = e.getName();
-                            if (n.equals("base.apk") || (n.endsWith(".apk") && !n.contains("config."))) {
-                                base = e;
-                                break;
-                            }
-                        }
-                        if (base != null) {
-                            File b = new File(getCacheDir(), "inject_base.apk");
-                            try (InputStream in = z.getInputStream(base);
-                                 OutputStream os = new FileOutputStream(b)) {
-                                byte[] buf = new byte[65536];
-                                int n;
-                                while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
-                            }
-                            apk = b;
-                        }
-                    } catch (Throwable ignored) {
-                    }
                     File outDir = new File(DUMP_ROOT, item.packageName);
-                    outDir.mkdirs();
-                    File out = new File(outDir, item.packageName + "_dumplib.apk");
-                    final File res = DumpLibInject.inject(ReportsActivity.this, apk, out);
+                    final DumpLibBundle.Parts parts =
+                            DumpLibBundle.build(ReportsActivity.this, cached, outDir, item.packageName);
                     mainHandler.post(() -> {
                         hideLoading();
-                        if (res == null) {
+                        if (parts == null) {
                             Toast.makeText(this, "Inject failed - com.pairip.application.Application"
                                     + " not found in the picked file", Toast.LENGTH_LONG).show();
                         } else {
                             final boolean root = RootCheck.isRooted();
                             new AlertDialog.Builder(this)
                                     .setTitle("Dump lib injected")
-                                    .setMessage(res.getAbsolutePath()
+                                    .setMessage(parts.base.getAbsolutePath()
+                                            + "\n\n" + parts.all.size() + " apk(s): injected base +"
+                                            + " re-signed splits"
                                             + (root
                                             ? "\n\nTap Install & Run: the app is installed and opened,"
                                             + " the dump lands in MT2/dictionary and is collected"
@@ -573,9 +551,9 @@ public class ReportsActivity extends Activity {
                                     .setPositiveButton(root ? "Install & Run" : "Open Location",
                                             (d2, w2) -> {
                                                 if (root) {
-                                                    autoInstallAndDump(item, res);
+                                                    autoInstallAndDump(item, parts.all);
                                                 } else {
-                                                    openLocation(res);
+                                                    openLocation(parts.base);
                                                 }
                                             })
                                     .setNegativeButton("Close", null)

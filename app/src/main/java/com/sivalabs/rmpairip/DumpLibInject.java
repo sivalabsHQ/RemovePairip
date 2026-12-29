@@ -249,6 +249,7 @@ public final class DumpLibInject {
                 // java.util.zip.ZipOutputStream throws "STORED entry missing size, compressed
                 // size, or crc-32" on the 446 STORED entries of a real APK.
                 ZipWriter zw = new ZipWriter(bos);
+                java.util.Set<String> have = new java.util.HashSet<>();
                 Enumeration<? extends ZipEntry> en = z.entries();
                 while (en.hasMoreElements()) {
                     ZipEntry e = en.nextElement();
@@ -273,14 +274,17 @@ public final class DumpLibInject {
                         src.delete();
                     }
                     zw.add(n, data, e.getMethod() == ZipEntry.STORED);
+                    have.add(n);
                 }
                 if (injected) {
                     for (String abi : ABIS) {
+                        String libName = "lib/" + abi + "/libPairipDumper.so";
+                        if (have.contains(libName)) continue; // already injected (re-inject of an injected apk)
                         try (InputStream in = ctx.getAssets().open("pairipjni/" + abi + ".so")) {
                             byte[] lib = readAll(in);
                             // store=true: the target has extractNativeLibs=false, native libs must
                             // be uncompressed and 4 KB aligned or the install fails
-                            zw.add("lib/" + abi + "/libPairipDumper.so", lib, true);
+                            zw.add(libName, lib, true);
                         } catch (Throwable ignored) {
                         }
                     }

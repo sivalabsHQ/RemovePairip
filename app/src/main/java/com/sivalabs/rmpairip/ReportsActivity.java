@@ -60,6 +60,14 @@ public class ReportsActivity extends Activity {
     }
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+
+    /** runs on the executor; ignored when the activity is already destroyed (executor shut down). */
+    private void bg(Runnable r) {
+        try {
+            executor.execute(r);
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+        }
+    }
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final List<DumpItem> items = new ArrayList<>();
 
@@ -104,7 +112,7 @@ public class ReportsActivity extends Activity {
     }
 
     private void loadDumps() {
-        executor.execute(() -> {
+        bg(() -> {
             migrateLegacy();
             List<DumpItem> loaded = new ArrayList<>();
             java.util.Set<String> seen = new java.util.HashSet<>();
@@ -124,7 +132,9 @@ public class ReportsActivity extends Activity {
                     } catch (Throwable ignored) {
                     }
                     if (hiddenAt > 0 && json.lastModified() <= hiddenAt) continue;
-                    String path = prefs().getString("json_" + pkg, json.getAbsolutePath());
+                    String prefPath = prefs().getString("json_" + pkg, null);
+                    String path = (prefPath != null && new File(prefPath).exists())
+                            ? prefPath : json.getAbsolutePath();
                     String name = pkg;
                     try {
                         CharSequence label = getPackageManager().getApplicationLabel(
@@ -262,7 +272,7 @@ public class ReportsActivity extends Activity {
     }
 
     private void showResultDialog(final File file) {
-        executor.execute(() -> {
+        bg(() -> {
             int left = DexScan.countVmRunnerInvokes(file.getAbsolutePath());
             AppLog.log(this, "patch result " + file.getName() + " vmrunnerLeft=" + left);
             File signed = null;
@@ -305,7 +315,7 @@ public class ReportsActivity extends Activity {
                 dlg.dismiss();
                 if (signed && RootCheck.isRooted()) {
                     Toast.makeText(this, "Installing...", Toast.LENGTH_SHORT).show();
-                    executor.execute(() -> {
+                    bg(() -> {
                         final String r = RootShell.install(file.getAbsolutePath());
                         AppLog.log(this, "root install " + file.getName() + ": " + r);
                         mainHandler.post(() -> Toast.makeText(this,
@@ -329,7 +339,7 @@ public class ReportsActivity extends Activity {
     /** Root flow: install the injected APK, launch the app, wait, then collect the JSON. */
     private void autoInstallAndDump(final DumpItem item, final DumpLibBundle.Parts parts) {
         showLoading("Dump lib", "Installing the injected APK...");
-        executor.execute(() -> {
+        bg(() -> {
             try {
                 String out = RootShell.uninstall(item.packageName);
                 AppLog.log(this, "root uninstall: " + out);
@@ -414,7 +424,7 @@ public class ReportsActivity extends Activity {
     }
 
     private void runPatch(DumpItem item, String pkg, Uri uri, File out, File json) {
-        executor.execute(() -> {
+        bg(() -> {
             try {
                 PairipPatcher.convertApksToApk(pkg, uri, out, json, this,
                         new PairipPatcher.Callback() {
@@ -524,7 +534,7 @@ public class ReportsActivity extends Activity {
             pendingInjectItem = null;
             final Uri uri = data.getData();
             showLoading("Dump lib inject", "Reading the bundle...");
-            executor.execute(() -> {
+            bg(() -> {
                 try {
                     File cached = new File(getCacheDir(), "inject_in.zip");
                     try (InputStream in = getContentResolver().openInputStream(uri);
@@ -584,7 +594,7 @@ public class ReportsActivity extends Activity {
         final DumpItem item = pendingPatch;
         final Uri uri = data.getData();
         Toast.makeText(this, "Patching...", Toast.LENGTH_SHORT).show();
-        executor.execute(() -> {
+        bg(() -> {
             try {
                 File donor = new File(getCacheDir(), "donor.apk");
                 try (InputStream in = getContentResolver().openInputStream(uri);

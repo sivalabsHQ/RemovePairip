@@ -144,8 +144,12 @@ public final class PairipJniDump {
                     while ((r = in.read(buf)) > 0) os.write(buf, 0, r);
                 }
             }
+            try {
+                ctx.getSharedPreferences("dumps", 0).edit().remove("json_" + pkg).apply();
+            } catch (Throwable ignored) {
+            }
             AppLog.log(ctx, "pairipjni dump collected: " + n + " entries from "
-                    + (rootPath != null ? rootPath : newest.getName()));
+                    + (rootPath != null ? rootPath : newest.getName()) + " -> " + out.getAbsolutePath());
             return n;
         } catch (Throwable t) {
             AppLog.log(ctx, "pairipjni collect failed: " + t);

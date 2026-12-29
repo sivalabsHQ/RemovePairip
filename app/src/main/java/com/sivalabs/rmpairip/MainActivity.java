@@ -262,6 +262,14 @@ public class MainActivity extends Activity {
         if (loadingOverlay != null) loadingOverlay.setVisibility(View.GONE);
     }
 
+    /** runs on the executor; ignored when the activity is already destroyed (executor shut down). */
+    private void bg(Runnable r) {
+        try {
+            executor.execute(r);
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+        }
+    }
+
     private void log(String msg) {
         AppLog.log(this, msg);
     }
@@ -357,7 +365,7 @@ public class MainActivity extends Activity {
     private void mergeApks(final Uri uri) {
         log("mergeApks " + uri);
         showLoading("Merging APKs", "Extracting bundle...");
-        executor.execute(() -> {
+        bg(() -> {
             try {
                 File cached = copyToCache(uri);
                 File dir = extractBundle(cached);
@@ -629,7 +637,7 @@ public class MainActivity extends Activity {
     private void installOnPhone(final Uri uri) {
         log("installOnPhone " + uri);
         showLoading("Installing on phone", "Preparing APKs...");
-        executor.execute(() -> {
+        bg(() -> {
             try {
                 File cached = copyToCache(uri);
                 PackageInfo pi = null;
@@ -730,7 +738,7 @@ public class MainActivity extends Activity {
     /** Install the picked file into the BlackBox container and launch it -> dump hook writes pairip_dump.json. */
     private void fileDump(final Uri uri, final String pkg) {
         showLoading("Dumping " + (pkg != null ? pkg : "APK"), "Installing in container...");
-        executor.execute(() -> {
+        bg(() -> {
             try {
                 File cached = copyToCache(uri);
                 PackageInfo pi = null;
@@ -845,7 +853,7 @@ public class MainActivity extends Activity {
         if (!dir.exists()) dir.mkdirs();
         final File out = new File(dir, pkg + "_patched.apk");
         showLoading("Patching " + pkg, "Starting...");
-        executor.execute(() -> {
+        bg(() -> {
             try {
                 PairipPatcher.convertApksToApk(null, uri, out, json, this, new PairipPatcher.Callback() {
                     @Override public void onProgress(int percent, String message) {
@@ -928,7 +936,7 @@ public class MainActivity extends Activity {
 
     private void uninstallGms() {
         Toast.makeText(this, "Uninstalling GMS...", Toast.LENGTH_SHORT).show();
-        executor.execute(() -> {
+        bg(() -> {
             try {
                 GmsCore.uninstallGApps(0);
                 mainHandler.post(() -> {
@@ -943,7 +951,7 @@ public class MainActivity extends Activity {
 
     private void installGms() {
         Toast.makeText(this, "Installing GMS...", Toast.LENGTH_SHORT).show();
-        executor.execute(() -> {
+        bg(() -> {
             try {
                 // install only Google Play Services (GOOGLE_SERVICE); the Play Store app (GOOGLE_APP)
                 // crashes in the container with its own ClassCastException, so it is left out
@@ -977,7 +985,7 @@ public class MainActivity extends Activity {
         progressBar.setVisibility(View.VISIBLE);
         tvEmpty.setVisibility(View.GONE);
 
-        executor.execute(() -> {
+        bg(() -> {
             PackageManager pm = getPackageManager();
             Intent query = new Intent(Intent.ACTION_MAIN);
             query.addCategory(Intent.CATEGORY_LAUNCHER);
@@ -1115,7 +1123,7 @@ public class MainActivity extends Activity {
             return;
         }
         showLoading("Dumping " + row.appName, "Launching in container...");
-        executor.execute(() -> {
+        bg(() -> {
             try {
                 mainHandler.post(() -> updateLoading(10, "Stopping old process..."));
                 BlackBoxCore.get().stopPackage(pkg, 0);
@@ -1252,7 +1260,7 @@ public class MainActivity extends Activity {
 
     /** root checker: shows "Root: rooted / not rooted" under the title. */
     private void refreshRootStatus() {
-        executor.execute(() -> {
+        bg(() -> {
             final boolean rooted = RootCheck.isRooted();
             AppLog.log(MainActivity.this, "root check: " + (rooted ? "rooted" : "not rooted"));
             mainHandler.post(() -> {
@@ -1290,7 +1298,7 @@ public class MainActivity extends Activity {
                     .setTitle("Old data found")
                     .setMessage(root.getAbsolutePath() + "\n\n" + n + " old file(s) from a previous"
                             + " install (dumps + patched APKs).\n\nDelete them?")
-                    .setPositiveButton("Delete", (d, w) -> executor.execute(() -> {
+                    .setPositiveButton("Delete", (d, w) -> bg(() -> {
                         deleteTree(root);
                         log("fresh install cleanup: deleted " + root);
                         mainHandler.post(() -> Toast.makeText(this,
@@ -1329,7 +1337,7 @@ public class MainActivity extends Activity {
             log("resume dump after restart: " + pkg + " (try " + (tries + 1) + ")");
             mainHandler.postDelayed(() -> {
                 showLoading("Dumping", "Resuming after restart...");
-                executor.execute(() -> {
+                bg(() -> {
                     if (dumpEntries(pkg) > 0) {
                         getSharedPreferences(RESUME_PREFS, MODE_PRIVATE).edit()
                                 .remove("pkg").putInt("tries", 0).apply();
@@ -1505,7 +1513,7 @@ public class MainActivity extends Activity {
     private void runDumpLibInjectApks(final AppRow row, final java.util.List<File> apks) {
         final String pkg = row.packageName;
         showLoading("Dump lib inject", "Reading the installed app...");
-        executor.execute(() -> {
+        bg(() -> {
             try {
                 File outDir = new File(DUMP_ROOT, pkg);
                 if (!ensureOutDir(outDir)) return;
@@ -1530,7 +1538,7 @@ public class MainActivity extends Activity {
         if (row == null) return;
         final String pkg = row.packageName;
         showLoading("Dump lib inject", "Reading the bundle...");
-        executor.execute(() -> {
+        bg(() -> {
             try {
                 File cached = copyToCache(uri);
                 File outDir = new File(DUMP_ROOT, pkg);
@@ -1598,6 +1606,11 @@ public class MainActivity extends Activity {
             });
             return;
         }
+        // let the target app write the dump to /sdcard/MT2/dictionary (Android 9 needs the grant)
+        RootShell.sh("pm grant " + pkg + " android.permission.WRITE_EXTERNAL_STORAGE");
+        RootShell.sh("pm grant " + pkg + " android.permission.READ_EXTERNAL_STORAGE");
+        RootShell.sh("mkdir -p /sdcard/MT2/dictionary && chmod 777 /sdcard/MT2 /sdcard/MT2/dictionary");
+        log("dump dir: " + RootShell.sh("ls -ld /sdcard/MT2/dictionary").trim());
         mainHandler.post(() -> updateLoading(70, "Running " + row.appName + "..."));
         RootShell.launch(pkg);
         try {
@@ -1610,6 +1623,8 @@ public class MainActivity extends Activity {
         } catch (InterruptedException ignored) {
         }
         log("after 20s pid=" + RootShell.sh("pidof " + pkg).trim());
+        String lc = RootShell.sh("logcat -d -t 400 2>/dev/null | grep -iE 'webvideo|pairip|AndroidRuntime|FATAL' | tail -25");
+        log("logcat: " + lc);
         RootShell.forceStop(pkg);
         try {
             Thread.sleep(2000);
@@ -1628,7 +1643,7 @@ public class MainActivity extends Activity {
     }
 
     private void uninstallVirtual(AppRow row) {
-        executor.execute(() -> {
+        bg(() -> {
             try {
                 BlackBoxCore.get().uninstallPackageAsUser(row.packageName, 0);
                 mainHandler.post(() -> {
@@ -1643,7 +1658,7 @@ public class MainActivity extends Activity {
 
     private void installVirtual(AppRow row) {
         log("installVirtual " + row.packageName);
-        executor.execute(() -> {
+        bg(() -> {
             try {
                 InstallResult r = BlackBoxCore.get().installPackageAsUser(row.packageName, 0);
                 mainHandler.post(() -> {

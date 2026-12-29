@@ -59,6 +59,42 @@ public final class PairipJniDump {
         }
     }
 
+    private static int countText(String s) {
+        int c = 0, i = 0;
+        while ((i = s.indexOf("\"type\"", i)) >= 0) {
+            c++;
+            i += 6;
+        }
+        return c;
+    }
+
+    /**
+     * The target app's own files/dictionary (root read). On Android 9+ the target app cannot
+     * write /sdcard/MT2/dictionary without a storage grant, so PairipJNI falls back to its own
+     * files dir - which our app cannot read without su.
+     * @return {path, content} or null
+     */
+    private static String[] rootDump(String pkg) {
+        String[] dirs = {
+                "/data/user/0/" + pkg + "/files/dictionary",
+                "/data/data/" + pkg + "/files/dictionary",
+                "/storage/emulated/0/Android/data/" + pkg + "/files/dictionary",
+                "/sdcard/Android/data/" + pkg + "/files/dictionary"
+        };
+        for (String d : dirs) {
+            String ls = RootShell.sh("ls -t " + d + " 2>/dev/null | head -3");
+            for (String name : ls.split("\n")) {
+                name = name.trim();
+                if (name.isEmpty() || !name.endsWith(".json")) continue;
+                String content = RootShell.sh("cat '" + d + "/" + name + "'");
+                if (content != null && content.contains("\"type\"")) {
+                    return new String[]{d + "/" + name, content};
+                }
+            }
+        }
+        return null;
+    }
+
     /**
      * Copies the newest json written by the PairipJNI dumper to sivalabs/pairip/<pkg>/pairip_dump.json
      * (only when it has more entries than what is there).
@@ -75,21 +111,41 @@ public final class PairipJniDump {
                     if (newest == null || f.lastModified() > newest.lastModified()) newest = f;
                 }
             }
-            if (newest == null) return 0;
-            int n = countEntries(newest);
-            if (n == 0) return 0;
+            int n = newest == null ? 0 : countEntries(newest);
+            String rootPath = null;
+            String rootContent = null;
+            if (n == 0) {
+                String[] r = rootDump(pkg);
+                if (r != null) {
+                    rootPath = r[0];
+                    rootContent = r[1];
+                    n = countText(rootContent);
+                }
+            }
+            if (n == 0) {
+                AppLog.log(ctx, "pairipjni: no dump json for " + pkg
+                        + " (/sdcard/MT2/dictionary and the app's files/dictionary are empty)");
+                return 0;
+            }
             File dir = new File(Environment.getExternalStorageDirectory(), "sivalabs/pairip/" + pkg);
             dir.mkdirs();
             File out = new File(dir, "pairip_dump.json");
             int have = countEntries(out);
             if (n <= have) return have;
-            try (InputStream in = new FileInputStream(newest);
-                 OutputStream os = new FileOutputStream(out)) {
-                byte[] buf = new byte[65536];
-                int r;
-                while ((r = in.read(buf)) > 0) os.write(buf, 0, r);
+            if (rootContent != null) {
+                try (OutputStream os = new FileOutputStream(out)) {
+                    os.write(rootContent.getBytes("UTF-8"));
+                }
+            } else {
+                try (InputStream in = new FileInputStream(newest);
+                     OutputStream os = new FileOutputStream(out)) {
+                    byte[] buf = new byte[65536];
+                    int r;
+                    while ((r = in.read(buf)) > 0) os.write(buf, 0, r);
+                }
             }
-            AppLog.log(ctx, "pairipjni dump collected: " + n + " entries from " + newest.getName());
+            AppLog.log(ctx, "pairipjni dump collected: " + n + " entries from "
+                    + (rootPath != null ? rootPath : newest.getName()));
             return n;
         } catch (Throwable t) {
             AppLog.log(ctx, "pairipjni collect failed: " + t);

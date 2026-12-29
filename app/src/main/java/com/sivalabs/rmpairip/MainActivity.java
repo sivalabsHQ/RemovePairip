@@ -1452,29 +1452,18 @@ public class MainActivity extends Activity {
      * these ABIs goes through Dump lib inject (pairipjni has an x86_64 build).
      */
     private void startDumpLibFlow(final AppRow row) {
-        final String abi = RmApp.appAbi(this);
-        log("container unsupported on ABI " + abi + " - dump lib inject path");
+        log("container unsupported on ABI " + RmApp.appAbi(this) + " - dump lib inject path");
         getSharedPreferences("rootneed", MODE_PRIVATE).edit()
                 .putBoolean(row.packageName, false).apply();
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("Container can't run on " + abi)
-                .setMessage("The container's native lib (libPairipDumper.so) is built for arm64-v8a"
-                        + " and armeabi-v7a only, so the container dies before " + row.appName
-                        + " starts on " + abi + ".\n\nOn " + abi + " the dump goes through Dump lib"
-                        + " inject: pick the original .apks / .xapk of " + row.appName + ", this"
-                        + " app adds the " + abi + " pairipjni lib, installs it as root and"
-                        + " collects the dump.\n\n(On an emulator with ARM translation you can also"
-                        + " install this app as arm64:\n"
-                        + "adb install --abi arm64-v8a rmpairip-1.0.apk)")
-                .setPositiveButton("Pick .apks", (d, w) -> {
-                    pendingDumpLibRow = row;
-                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                    i.addCategory(Intent.CATEGORY_OPENABLE);
-                    i.setType("*/*");
-                    startActivityForResult(i, REQ_DUMPLIB);
-                })
-                .setNegativeButton("Close", null)
-                .show();
+        pendingDumpLibRow = row;
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            startActivityForResult(i, REQ_DUMPLIB);
+        } catch (Throwable t) {
+            Toast.makeText(this, "Picker failed: " + t, Toast.LENGTH_LONG).show();
+        }
     }
 
     private void runDumpLibInject(final Uri uri) {
@@ -1548,7 +1537,10 @@ public class MainActivity extends Activity {
                 }
                 mainHandler.post(() -> updateLoading(70, "Running " + row.appName + "..."));
                 RootShell.launch(pkg);
-                Thread.sleep(20000);
+                Thread.sleep(3000);
+                log("launched " + pkg + " pid=" + RootShell.sh("pidof " + pkg).trim());
+                Thread.sleep(17000);
+                log("after 20s pid=" + RootShell.sh("pidof " + pkg).trim());
                 RootShell.forceStop(pkg);
                 Thread.sleep(2000);
                 mainHandler.post(() -> updateLoading(90, "Collecting the dump..."));

@@ -1503,8 +1503,10 @@ public class MainActivity extends Activity {
                 if (parts == null) {
                     mainHandler.post(() -> {
                         hideLoading();
-                        Toast.makeText(this, "Inject failed - com.pairip.application.Application"
-                                + " not found in the picked file", Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, (DumpLibInject.lastError != null
+                                ? "Inject failed: " + DumpLibInject.lastError
+                                : "Inject failed - com.pairip.application.Application"
+                                + " not found in the picked file"), Toast.LENGTH_LONG).show();
                     });
                     return;
                 }

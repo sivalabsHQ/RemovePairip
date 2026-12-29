@@ -5,7 +5,9 @@ import android.content.Context;
 import org.jf.dexlib2.Opcode;
 import org.jf.dexlib2.Opcodes;
 import org.jf.dexlib2.dexbacked.DexBackedDexFile;
+import org.jf.dexlib2.iface.Annotation;
 import org.jf.dexlib2.iface.ClassDef;
+import org.jf.dexlib2.iface.Field;
 import org.jf.dexlib2.iface.Method;
 import org.jf.dexlib2.iface.MethodImplementation;
 import org.jf.dexlib2.iface.instruction.Instruction;
@@ -45,6 +47,9 @@ public final class DumpLibInject {
     private static final String TARGET_CLASS = "Lcom/pairip/application/Application;";
     private static final String LIB_NAME = "PairipDumper";
     private static final String[] ABIS = {"armeabi-v7a", "arm64-v8a", "x86", "x86_64"};
+
+    /** last inject failure (null = the PairIP Application class was not found). */
+    public static volatile String lastError;
 
     private DumpLibInject() {}
 
@@ -88,6 +93,55 @@ public final class DumpLibInject {
      * Application class (<clinit> / attachBaseContext / onCreate / <init> - the first one found).
      * @return true when the class was found and the call injected.
      */
+    /**
+     * ClassDef wrapper: delegates everything to the original and swaps one method. A full
+     * ImmutableClassDef copy of a 9k-class dex needs ~320 MB of heap (OutOfMemoryError on a
+     * phone); this keeps the rewrite at ~120 MB.
+     */
+    private static final class RewrittenClass implements ClassDef {
+        private final ClassDef base;
+        private final Method changed;
+
+        RewrittenClass(ClassDef base, Method changed) {
+            this.base = base;
+            this.changed = changed;
+        }
+
+        public String getType() { return base.getType(); }
+        public int getAccessFlags() { return base.getAccessFlags(); }
+        public String getSuperclass() { return base.getSuperclass(); }
+        public List<String> getInterfaces() { return base.getInterfaces(); }
+        public String getSourceFile() { return base.getSourceFile(); }
+        public java.util.Set<? extends Annotation> getAnnotations() { return base.getAnnotations(); }
+        public Iterable<? extends Field> getStaticFields() { return base.getStaticFields(); }
+        public Iterable<? extends Field> getInstanceFields() { return base.getInstanceFields(); }
+        public Iterable<? extends Field> getFields() { return base.getFields(); }
+        public Iterable<? extends Method> getDirectMethods() { return swap(base.getDirectMethods()); }
+        public Iterable<? extends Method> getVirtualMethods() { return swap(base.getVirtualMethods()); }
+        public Iterable<? extends Method> getMethods() { return swap(base.getMethods()); }
+        public int compareTo(CharSequence o) { return base.compareTo(o); }
+        public int length() { return base.length(); }
+        public char charAt(int i) { return base.charAt(i); }
+        public CharSequence subSequence(int a, int b) { return base.subSequence(a, b); }
+        public boolean equals(Object o) { return base.equals(o); }
+        public int hashCode() { return base.hashCode(); }
+        public void validateReference()
+                throws org.jf.dexlib2.iface.reference.Reference.InvalidReferenceException {
+            base.validateReference();
+        }
+
+        private Iterable<? extends Method> swap(Iterable<? extends Method> in) {
+            List<Method> out = new ArrayList<>();
+            for (Method m : in) out.add(hit(m) ? changed : m);
+            return out;
+        }
+
+        private boolean hit(Method m) {
+            return m.getName().equals(changed.getName())
+                    && m.getParameterTypes().toString().equals(changed.getParameterTypes().toString());
+        }
+    }
+
     private static boolean injectDex(File in, File out) throws Exception {
         DexBackedDexFile dex = org.jf.dexlib2.DexFileFactory.loadDexFile(in, Opcodes.forApi(24));
         boolean changed = false;
@@ -113,40 +167,20 @@ public final class DumpLibInject {
                 classes.add(cd);
                 continue;
             }
-            final String chosenName = chosen.getName();
-            final String chosenDesc = chosen.getParameterTypes().toString();
-            boolean replaced = false;
-            List<Method> direct = new ArrayList<>();
-            for (Method m : cd.getDirectMethods()) {
-                boolean hit = !replaced && chosenName.equals(m.getName())
-                        && chosenDesc.equals(m.getParameterTypes().toString());
-                if (hit) replaced = true;
-                direct.add(hit ? new ImmutableMethod(m.getDefiningClass(), m.getName(),
-                        m.getParameters(), m.getReturnType(), m.getAccessFlags(), m.getAnnotations(),
-                        m.getHiddenApiRestrictions(), withLoadLibrary(m.getImplementation())) : m);
-            }
-            List<Method> virt = new ArrayList<>();
-            for (Method m : cd.getVirtualMethods()) {
-                boolean hit = !replaced && chosenName.equals(m.getName())
-                        && chosenDesc.equals(m.getParameterTypes().toString());
-                if (hit) replaced = true;
-                virt.add(hit ? new ImmutableMethod(m.getDefiningClass(), m.getName(),
-                        m.getParameters(), m.getReturnType(), m.getAccessFlags(), m.getAnnotations(),
-                        m.getHiddenApiRestrictions(), withLoadLibrary(m.getImplementation())) : m);
-            }
-            if (!replaced) {
-                classes.add(cd);
-                continue;
-            }
-            classes.add(new ImmutableClassDef(cd.getType(), cd.getAccessFlags(),
-                    cd.getSuperclass(), cd.getInterfaces(), cd.getSourceFile(),
-                    cd.getAnnotations(), cd.getStaticFields(), cd.getInstanceFields(),
-                    direct, virt));
+            Method replaced = new ImmutableMethod(chosen.getDefiningClass(), chosen.getName(),
+                    chosen.getParameters(), chosen.getReturnType(), chosen.getAccessFlags(),
+                    chosen.getAnnotations(), chosen.getHiddenApiRestrictions(),
+                    withLoadLibrary(chosen.getImplementation()));
+            classes.add(new RewrittenClass(cd, replaced));
             changed = true;
         }
         if (!changed) return false;
+        final java.util.Set<ClassDef> set = new java.util.LinkedHashSet<>(classes);
         org.jf.dexlib2.DexFileFactory.writeDexFile(out.getPath(),
-                new ImmutableDexFile(dex.getOpcodes(), classes));
+                new org.jf.dexlib2.iface.DexFile() {
+                    public java.util.Set<? extends ClassDef> getClasses() { return set; }
+                    public Opcodes getOpcodes() { return dex.getOpcodes(); }
+                });
         return true;
     }
 
@@ -155,6 +189,7 @@ public final class DumpLibInject {
      * @return the output file or null when the PairIP Application class was not found.
      */
     public static File inject(Context ctx, File apk, File outApk) {
+        lastError = null;
         File tmpDex = new File(ctx.getCacheDir(), "inject_tmp.dex");
         try {
             File dir = new File(ctx.getCacheDir(), "inject");
@@ -216,6 +251,7 @@ public final class DumpLibInject {
             AppLog.log(ctx, "dumplib inject wrote " + outApk);
             return outApk;
         } catch (Throwable t) {
+            lastError = String.valueOf(t);
             AppLog.log(ctx, "dumplib inject failed: " + t);
             return null;
         }

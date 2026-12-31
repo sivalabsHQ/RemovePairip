@@ -453,6 +453,14 @@ public class ReportsActivity extends Activity {
                                     ManifestCleanup.ensureInternet(ReportsActivity.this, file);
                                 } catch (Throwable ignored) {
                                 }
+                                try {
+                                    ManifestCleanup.fixPairipManifest(ReportsActivity.this, file);
+                                } catch (Throwable ignored) {
+                                }
+                                try {
+                                    ManifestCleanup.removePairipResources(ReportsActivity.this, file);
+                                } catch (Throwable ignored) {
+                                }
                                 hideLoading();
                                 loadDumps();
                                 showResultDialog(file);

@@ -511,9 +511,10 @@ public class SmaliActivity extends Activity {
                     int n;
                     while (in != null && (n = in.read(buf)) > 0) os.write(buf, 0, n);
                 }
-                List<File> files = new ArrayList<>();
+                final List<File> files = new ArrayList<>();
                 files.add(out);
-                analyze(files, out.getName(), "");
+                // analyze() touches views -> must run on the main thread
+                mainHandler.post(() -> analyze(files, out.getName(), ""));
             } catch (Throwable t) {
                 mainHandler.post(() -> Toast.makeText(this, "Read failed: " + t, Toast.LENGTH_LONG).show());
             }

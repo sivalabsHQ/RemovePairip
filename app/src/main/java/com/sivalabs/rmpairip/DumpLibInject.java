@@ -61,26 +61,57 @@ public final class DumpLibInject {
         return bos.toByteArray();
     }
 
-    private static ImmutableMethodImplementation withLoadLibrary(MethodImplementation impl) {
+    /** number of register words the parameters (incl. this) occupy at the end of the frame. */
+    private static int insSize(Method m) {
+        int n = 0;
+        for (CharSequence t : m.getParameterTypes()) {
+            String d = String.valueOf(t);
+            n += ("J".equals(d) || "D".equals(d)) ? 2 : 1;
+        }
+        if ((m.getAccessFlags() & 0x0008) == 0) n++; // this
+        return n;
+    }
+
+    /**
+     * Prepends System.loadLibrary("PairipDumper"). The register count is NOT increased (that
+     * would shift the parameter block); a local register (undefined at method entry) is used as
+     * the scratch register, and the try/catch addresses are shifted by the injected code size.
+     * @return null when the method has no local register (cannot inject safely).
+     */
+    private static ImmutableMethodImplementation withLoadLibrary(Method m, MethodImplementation impl) {
         ImmutableMethodReference sysLoad = new ImmutableMethodReference("Ljava/lang/System;",
                 "loadLibrary", Collections.singletonList("Ljava/lang/String;"), "V");
         ImmutableStringReference name = new ImmutableStringReference(LIB_NAME);
         List<Instruction> insns = new ArrayList<>();
-        int regs;
         if (impl == null) {
-            regs = 1;
             insns.add(new ImmutableInstruction21c(Opcode.CONST_STRING, 0, name));
             insns.add(new ImmutableInstruction3rc(Opcode.INVOKE_STATIC_RANGE, 0, 1, sysLoad));
             insns.add(new ImmutableInstruction10x(Opcode.RETURN_VOID));
-            return new ImmutableMethodImplementation(regs, insns, null, null);
+            return new ImmutableMethodImplementation(1, insns, null, null);
         }
-        regs = impl.getRegisterCount() + 1;
-        int r = regs - 1;
+        int locals = impl.getRegisterCount() - insSize(m);
+        if (locals < 1) return null; // no free local - skip this method
+        int r = 0; // a local register is undefined at method entry -> safe scratch
         insns.add(new ImmutableInstruction21c(Opcode.CONST_STRING, r, name));
         insns.add(new ImmutableInstruction3rc(Opcode.INVOKE_STATIC_RANGE, r, 1, sysLoad));
+        int shift = 0;
+        for (Instruction i : insns) shift += i.getCodeUnits();
         for (Instruction i : impl.getInstructions()) insns.add(i);
-        return new ImmutableMethodImplementation(regs, insns, impl.getTryBlocks(),
-                impl.getDebugItems());
+        List<org.jf.dexlib2.immutable.ImmutableTryBlock> tbs = new ArrayList<>();
+        if (impl.getTryBlocks() != null) {
+            for (org.jf.dexlib2.iface.TryBlock<? extends org.jf.dexlib2.iface.ExceptionHandler> tb
+                    : impl.getTryBlocks()) {
+                List<org.jf.dexlib2.immutable.ImmutableExceptionHandler> hs = new ArrayList<>();
+                for (org.jf.dexlib2.iface.ExceptionHandler h : tb.getExceptionHandlers()) {
+                    hs.add(new org.jf.dexlib2.immutable.ImmutableExceptionHandler(
+                            h.getExceptionType(), h.getHandlerCodeAddress() + shift));
+                }
+                tbs.add(new org.jf.dexlib2.immutable.ImmutableTryBlock(
+                        tb.getStartCodeAddress() + shift, tb.getCodeUnitCount(), hs));
+            }
+        }
+        return new ImmutableMethodImplementation(impl.getRegisterCount(), insns,
+                tbs.isEmpty() ? null : tbs, null);
     }
 
     private static boolean isTargetName(String name) {
@@ -192,22 +223,26 @@ public final class DumpLibInject {
             // 1) System.loadLibrary("PairipDumper") at the start of the PairIP Application method
             if (TARGET_CLASS.equals(cd.getType())) {
                 Method chosen = null;
+                ImmutableMethodImplementation chosenImpl = null;
                 for (String nm : new String[]{"<clinit>", "attachBaseContext", "onCreate", "<init>"}) {
+                    if (chosen != null) break;
                     for (Method m : cd.getDirectMethods()) {
-                        if (nm.equals(m.getName()) && m.getImplementation() != null) { chosen = m; break; }
+                        if (!nm.equals(m.getName()) || m.getImplementation() == null) continue;
+                        ImmutableMethodImplementation impl = withLoadLibrary(m, m.getImplementation());
+                        if (impl != null) { chosen = m; chosenImpl = impl; break; }
                     }
                     if (chosen == null) {
                         for (Method m : cd.getVirtualMethods()) {
-                            if (nm.equals(m.getName()) && m.getImplementation() != null) { chosen = m; break; }
+                            if (!nm.equals(m.getName()) || m.getImplementation() == null) continue;
+                            ImmutableMethodImplementation impl = withLoadLibrary(m, m.getImplementation());
+                            if (impl != null) { chosen = m; chosenImpl = impl; break; }
                         }
                     }
-                    if (chosen != null) break;
                 }
                 if (chosen != null) {
                     Method replaced = new ImmutableMethod(chosen.getDefiningClass(), chosen.getName(),
                             chosen.getParameters(), chosen.getReturnType(), chosen.getAccessFlags(),
-                            chosen.getAnnotations(), chosen.getHiddenApiRestrictions(),
-                            withLoadLibrary(chosen.getImplementation()));
+                            chosen.getAnnotations(), chosen.getHiddenApiRestrictions(), chosenImpl);
                     repl.put(RewrittenClass.key(chosen), replaced);
                     changed = true;
                 }
@@ -278,7 +313,19 @@ public final class DumpLibInject {
                     have.add(n);
                 }
                 if (injected) {
-                    for (String abi : ABIS) {
+                    // only the ABIs the APK already ships (adding lib/x86 to an arm64-only apk
+                    // makes the package advertise ABIs it cannot run), in device preference order
+                    java.util.Set<String> apkAbis = new java.util.LinkedHashSet<>();
+                    for (String n : have) {
+                        if (n.startsWith("lib/") && n.endsWith(".so")) {
+                            String[] parts = n.split("/");
+                            if (parts.length == 3) apkAbis.add(parts[1]);
+                        }
+                    }
+                    List<String> order = new java.util.ArrayList<>();
+                    for (String abi : RmApp.abiOrder()) if (apkAbis.contains(abi)) order.add(abi);
+                    for (String abi : apkAbis) if (!order.contains(abi)) order.add(abi);
+                    for (String abi : order) {
                         String libName = "lib/" + abi + "/libPairipDumper.so";
                         if (have.contains(libName)) continue; // already injected (re-inject of an injected apk)
                         try (InputStream in = ctx.getAssets().open("pairipjni/" + abi + ".so")) {

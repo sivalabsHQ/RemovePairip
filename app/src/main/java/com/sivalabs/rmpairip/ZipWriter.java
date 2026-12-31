@@ -42,13 +42,15 @@ public final class ZipWriter {
             long base = pos + 30 + nb.length;
             int pad = (int) ((ALIGN - (base % ALIGN)) % ALIGN);
             if (pad > 0) {
-                if (pad < 4) pad += ALIGN;
+                if (pad < 6) pad += ALIGN;             // 4 header bytes + 2 alignment bytes
                 extra = new byte[pad];
                 extra[0] = 0x35;                       // 0xD935 alignment extra field
                 extra[1] = (byte) 0xD9;
                 int sz = pad - 4;
                 extra[2] = (byte) (sz & 0xff);
                 extra[3] = (byte) ((sz >> 8) & 0xff);
+                extra[4] = (byte) (ALIGN & 0xff);      // the alignment value (4096)
+                extra[5] = (byte) ((ALIGN >> 8) & 0xff);
             }
         }
 
@@ -58,8 +60,8 @@ public final class ZipWriter {
         writeShort(lh, 20);
         writeShort(lh, 0);
         writeShort(lh, method);
-        writeShort(lh, 0);
-        writeShort(lh, 0x21);
+        writeShort(lh, 0);                             // DOS time 00:00:00
+        writeShort(lh, 0x5C21);                        // DOS date 2026-01-01 (valid)
         writeInt(lh, (int) crc.getValue());
         writeInt(lh, comp.length);
         writeInt(lh, data.length);

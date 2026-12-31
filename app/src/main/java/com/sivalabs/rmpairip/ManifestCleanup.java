@@ -219,9 +219,11 @@ public final class ManifestCleanup {
         try {
             File tmp = new File(ctx.getCacheDir(), "resfix.apk");
             boolean changed = false;
+            // ZipWriter: STORED entries (resources.arsc, lib/*.so) need size + crc and 4 KB
+            // alignment - java.util.zip.ZipOutputStream throws on them.
             try (ZipFile z = new ZipFile(apk);
-                 java.util.zip.ZipOutputStream zo = new java.util.zip.ZipOutputStream(
-                         new FileOutputStream(tmp))) {
+                 OutputStream zo = new FileOutputStream(tmp)) {
+                ZipWriter zw = new ZipWriter(zo);
                 java.util.Enumeration<? extends ZipEntry> en = z.entries();
                 while (en.hasMoreElements()) {
                     ZipEntry e = en.nextElement();
@@ -229,17 +231,10 @@ public final class ManifestCleanup {
                         changed = true;
                         continue;
                     }
-                    ZipEntry ne = new ZipEntry(e.getName());
-                    ne.setMethod(e.getMethod());
-                    ne.setTime(e.getTime());
-                    zo.putNextEntry(ne);
-                    try (InputStream is = z.getInputStream(e)) {
-                        byte[] buf = new byte[65536];
-                        int r;
-                        while ((r = is.read(buf)) > 0) zo.write(buf, 0, r);
-                    }
-                    zo.closeEntry();
+                    byte[] data = readAll(z.getInputStream(e));
+                    zw.add(e.getName(), data, e.getMethod() == ZipEntry.STORED);
                 }
+                zw.finish();
             }
             if (!changed) {
                 tmp.delete();

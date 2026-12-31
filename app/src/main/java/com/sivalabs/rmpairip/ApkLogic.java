@@ -27,10 +27,13 @@ public final class ApkLogic {
     public static final class Entry {
         public final String name;
         public final byte[] data;
+        /** true when the entry was STORED in the source zip (keep it stored: resources.arsc). */
+        public final boolean store;
 
-        Entry(String name, byte[] data) {
+        Entry(String name, byte[] data, boolean store) {
             this.name = name;
             this.data = data;
+            this.store = store;
         }
     }
 
@@ -89,7 +92,7 @@ public final class ApkLogic {
             } else {
                 throw new IOException("unsupported zip method " + method + " for " + name);
             }
-            list.add(new Entry(name, data));
+            list.add(new Entry(name, data, method == 0));
         }
         return list;
     }
@@ -219,7 +222,8 @@ public final class ApkLogic {
                     zw.add(e.name, e.data, true);
                 }
             } else {
-                zw.add(e.name, e.data, false);
+                // keep the original method: resources.arsc must stay STORED on API 30+
+                zw.add(e.name, e.data, e.store);
             }
         }
         for (Entry e : d) {

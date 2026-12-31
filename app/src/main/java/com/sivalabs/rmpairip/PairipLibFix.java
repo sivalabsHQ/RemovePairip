@@ -241,25 +241,28 @@ public final class PairipLibFix {
         return false;
     }
 
-    /** @return {entryName, bytes} from an APK (or null). */
-    private static Object[] findInApk(File apk) {
+    /** all libpairipcore.so entries of an APK: list of {entryName, bytes} (one per ABI). */
+    private static List<Object[]> findAllInApk(File apk) {
+        List<Object[]> out = new ArrayList<>();
         try (ZipFile z = new ZipFile(apk)) {
             Enumeration<? extends ZipEntry> en = z.entries();
             while (en.hasMoreElements()) {
                 ZipEntry e = en.nextElement();
                 if (e.getName().endsWith("libpairipcore.so")) {
                     try (InputStream in = z.getInputStream(e)) {
-                        return new Object[]{e.getName(), readAll(in)};
+                        out.add(new Object[]{e.getName(), readAll(in)});
+                    } catch (Throwable ignored) {
                     }
                 }
             }
         } catch (Throwable ignored) {
         }
-        return null;
+        return out;
     }
 
-    /** The lib may live in base.apk inside an .apks / .apkm / .xapk bundle. */
-    private static Object[] findInBundle(File bundle) {
+    /** The lib may live in base.apk / splits inside an .apks / .apkm / .xapk bundle. */
+    private static List<Object[]> findAllInBundle(File bundle) {
+        List<Object[]> out = new ArrayList<>();
         try (ZipFile z = new ZipFile(bundle)) {
             Enumeration<? extends ZipEntry> en = z.entries();
             while (en.hasMoreElements()) {
@@ -274,13 +277,12 @@ public final class PairipLibFix {
                 } catch (Throwable ignored) {
                     continue;
                 }
-                Object[] r = findInApk(tmp);
+                out.addAll(findAllInApk(tmp));
                 tmp.delete();
-                if (r != null) return r;
             }
         } catch (Throwable ignored) {
         }
-        return null;
+        return out;
     }
 
     private static File copyUri(Context ctx, Uri uri) throws Exception {
@@ -301,38 +303,41 @@ public final class PairipLibFix {
     public static boolean restore(Context ctx, File patched, String pkg, Uri uri) {
         try {
             if (hasPairipLib(patched)) return false;
-            Object[] found = null;
-            // 1. the installed app: base.apk + its split apks (the lib is in the arm64 split)
+            // every ABI's libpairipcore.so (the lib lives in one split per ABI)
+            java.util.LinkedHashMap<String, byte[]> found = new java.util.LinkedHashMap<>();
+            // 1. the installed app: base.apk + its split apks
             try {
                 ApplicationInfo ai = ctx.getPackageManager().getApplicationInfo(pkg, 0);
                 if (ai != null) {
-                    if (ai.sourceDir != null) found = findInApk(new File(ai.sourceDir));
-                    if (found == null && ai.splitSourceDirs != null) {
+                    if (ai.sourceDir != null) {
+                        for (Object[] r : findAllInApk(new File(ai.sourceDir))) {
+                            found.put((String) r[0], (byte[]) r[1]);
+                        }
+                    }
+                    if (ai.splitSourceDirs != null) {
                         for (String sp : ai.splitSourceDirs) {
                             if (sp == null) continue;
-                            found = findInApk(new File(sp));
-                            if (found != null) break;
+                            for (Object[] r : findAllInApk(new File(sp))) {
+                                found.put((String) r[0], (byte[]) r[1]);
+                            }
                         }
                     }
                 }
             } catch (Throwable ignored) {
             }
             // 2. the picked .apks bundle (base.apk + splits)
-            if (found == null && uri != null) {
+            if (found.isEmpty() && uri != null) {
                 try {
                     File src = copyUri(ctx, uri);
-                    found = findInBundle(src);
+                    for (Object[] r : findAllInBundle(src)) found.put((String) r[0], (byte[]) r[1]);
                     src.delete();
                 } catch (Throwable ignored) {
                 }
             }
-            if (found == null) {
+            if (found.isEmpty()) {
                 AppLog.log(ctx, "libpairipcore.so not found in the installed app / bundle");
                 return false;
             }
-
-            final String entryName = (String) found[0];
-            final byte[] so = neutralize((byte[]) found[1]);
 
             // rewrite the zip with the extra entry
             File tmp = new File(patched.getParentFile(), patched.getName() + ".tmp");
@@ -351,13 +356,24 @@ public final class PairipLibFix {
                     zw.add(e.getName(), data, store);
                     names.add(e.getName());
                 }
-                if (!names.contains(entryName)) zw.add(entryName, so, false);
+                int added = 0;
+                for (java.util.Map.Entry<String, byte[]> en2 : found.entrySet()) {
+                    if (names.contains(en2.getKey())) continue;
+                    // STORED: extractNativeLibs=false maps the .so straight from the APK
+                    zw.add(en2.getKey(), neutralize(en2.getValue()), true);
+                    added++;
+                }
                 zw.finish();
-            }
-            if (patched.delete()) {
-                if (tmp.renameTo(patched)) {
-                    AppLog.log(ctx, "restored " + entryName + " (" + so.length + " bytes)");
-                    return true;
+                if (added == 0) {
+                    tmp.delete();
+                    return false;
+                }
+                if (patched.delete()) {
+                    if (tmp.renameTo(patched)) {
+                        AppLog.log(ctx, "restored " + added + " libpairipcore.so ("
+                                + String.valueOf(found.keySet()) + ")");
+                        return true;
+                    }
                 }
             }
             tmp.delete();

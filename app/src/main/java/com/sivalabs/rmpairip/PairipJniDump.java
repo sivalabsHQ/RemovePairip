@@ -100,15 +100,37 @@ public final class PairipJniDump {
      * (only when it has more entries than what is there).
      * @return entries of the dump file after the collect
      */
+    /** timestamp of the last launch - only a dump written after it counts. */
+    private static long sinceMs = 0L;
+
+    /** call right before launching the target app: older json files are ignored. */
+    public static void mark() {
+        sinceMs = System.currentTimeMillis();
+    }
+
+    public static void clearMark() {
+        sinceMs = 0L;
+    }
+
     public static int collect(Context ctx, String pkg) {
         try {
             File newest = null;
+            boolean newestNameMatch = false;
             for (File d : dirs(ctx)) {
                 File[] fs = d.listFiles();
                 if (fs == null) continue;
                 for (File f : fs) {
                     if (!f.isFile() || !f.getName().endsWith(".json")) continue;
-                    if (newest == null || f.lastModified() > newest.lastModified()) newest = f;
+                    // a dump written before the launch belongs to another app / an earlier run
+                    if (sinceMs > 0 && f.lastModified() < sinceMs) continue;
+                    boolean nameMatch = f.getName().contains(pkg);
+                    if (newest == null
+                            || (nameMatch && !newestNameMatch)
+                            || (nameMatch == newestNameMatch
+                                && f.lastModified() > newest.lastModified())) {
+                        newest = f;
+                        newestNameMatch = nameMatch;
+                    }
                 }
             }
             int n = newest == null ? 0 : countEntries(newest);

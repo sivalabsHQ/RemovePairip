@@ -71,18 +71,32 @@ public final class DexScan {
     }
 
     private static int countInDex(byte[] b) {
-        int idx = findInvokeMethodIdx(b);
-        if (idx < 0) return 0;
-        int count = 0;
-        // scan 16-bit code units for invoke-* (0x6e..0x78) whose next unit is the method index
-        for (int off = 0; off + 3 < b.length; off += 2) {
-            int op = b[off] & 0xFF;
-            if (op >= 0x6e && op <= 0x78) {
-                int next = u16(b, off + 2);
-                if (next == idx) count++;
+        try {
+            org.jf.dexlib2.dexbacked.DexBackedDexFile dex =
+                    new org.jf.dexlib2.dexbacked.DexBackedDexFile(
+                            org.jf.dexlib2.Opcodes.forApi(24), b);
+            int count = 0;
+            for (org.jf.dexlib2.iface.ClassDef cd : dex.getClasses()) {
+                for (org.jf.dexlib2.iface.Method m : cd.getMethods()) {
+                    org.jf.dexlib2.iface.MethodImplementation impl = m.getImplementation();
+                    if (impl == null) continue;
+                    for (org.jf.dexlib2.iface.instruction.Instruction ins : impl.getInstructions()) {
+                        if (!(ins instanceof org.jf.dexlib2.iface.instruction.ReferenceInstruction)) continue;
+                        org.jf.dexlib2.iface.reference.Reference ref =
+                                ((org.jf.dexlib2.iface.instruction.ReferenceInstruction) ins).getReference();
+                        if (ref instanceof org.jf.dexlib2.iface.reference.MethodReference) {
+                            org.jf.dexlib2.iface.reference.MethodReference mr =
+                                    (org.jf.dexlib2.iface.reference.MethodReference) ref;
+                            if ("Lcom/pairip/VMRunner;".equals(mr.getDefiningClass())
+                                    && "invoke".equals(mr.getName())) count++;
+                        }
+                    }
+                }
             }
+            return count;
+        } catch (Throwable t) {
+            return 0;
         }
-        return count;
     }
 
     /** Total VMRunner.invoke call sites in an APK (0 = patched completely). */

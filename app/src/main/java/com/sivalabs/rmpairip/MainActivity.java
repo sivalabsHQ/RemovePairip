@@ -579,6 +579,8 @@ public class MainActivity extends Activity {
                         ZipEntry e = en.nextElement();
                         String n = e.getName();
                         if (!n.endsWith(".so")) continue;
+                        // only the ABI this device runs: a 64-bit process must not get a 32-bit ELF
+                        if (!n.startsWith("lib/" + RmApp.appAbi(this) + "/")) continue;
                         byte[] data;
                         try (InputStream in = zf.getInputStream(e)) {
                             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
@@ -756,19 +758,37 @@ public class MainActivity extends Activity {
                 } else {
                     bundleDir = extractBundle(cached);
                     if (bundleDir == null) {
-                        mainHandler.post(() -> Toast.makeText(this,
-                                "Not an APK or .apks bundle", Toast.LENGTH_LONG).show());
+                        mainHandler.post(() -> {
+                            hideLoading();
+                            Toast.makeText(this, "Not an APK or .apks bundle", Toast.LENGTH_LONG).show();
+                        });
                         return;
                     }
                     File base = new File(bundleDir, "base.apk");
                     if (!base.exists()) {
+                        // never take a split (config.*) as the base apk
+                        base = null;
                         File[] fs = bundleDir.listFiles();
-                        base = (fs != null && fs.length > 0) ? fs[0] : null;
+                        if (fs != null) {
+                            for (File f : fs) {
+                                if (f.isFile() && f.getName().endsWith(".apk")
+                                        && !f.getName().contains("config.")) { base = f; break; }
+                            }
+                            if (base == null) {
+                                for (File f : fs) {
+                                    if (f.isFile() && f.getName().startsWith("base")
+                                            && f.getName().endsWith(".apk")) { base = f; break; }
+                                }
+                            }
+                        }
                     }
                     apkToInstall = base;
                 }
                 if (apkToInstall == null) {
-                    mainHandler.post(() -> Toast.makeText(this, "No APK found in file", Toast.LENGTH_LONG).show());
+                    mainHandler.post(() -> {
+                        hideLoading();
+                        Toast.makeText(this, "No APK found in file", Toast.LENGTH_LONG).show();
+                    });
                     return;
                 }
                 InstallResult res = BlackBoxCore.get().installPackageAsUser(apkToInstall, 0);
@@ -1020,9 +1040,15 @@ public class MainActivity extends Activity {
                 int kind = pairipKind(ai);
                 if (kind == 0) continue;
 
-                CharSequence label = pm.getApplicationLabel(ai);
-                String name = label != null ? label.toString() : pkg;
-                Drawable icon = pm.getApplicationIcon(ai);
+                String name = pkg;
+                Drawable icon = null;
+                try {
+                    CharSequence label = pm.getApplicationLabel(ai);
+                    if (label != null) name = label.toString();
+                    icon = pm.getApplicationIcon(ai);
+                } catch (Throwable ignored) {
+                    // the app was uninstalled between the query and the loop
+                }
                 boolean hasPatch = findPatchedApk(pkg) != null;
                 boolean vInstalled = false;
                 try { vInstalled = BlackBoxCore.get().isInstalled(pkg, 0); } catch (Throwable ignored) {}
@@ -1140,6 +1166,7 @@ public class MainActivity extends Activity {
                 mainHandler.post(() -> updateLoading(10, "Stopping old process..."));
                 BlackBoxCore.get().stopPackage(pkg, 0);
                 mainHandler.post(() -> updateLoading(25, "Launching in container..."));
+                PairipJniDump.mark();
                 boolean ok = BlackBoxCore.get().launchApk(pkg, 0);
                 if (!ok) {
                     mainHandler.post(() -> {
@@ -1183,6 +1210,7 @@ public class MainActivity extends Activity {
                     if (entries == 0) {
                         // the VM may init a bit later - give it a second window
                         try {
+                            PairipJniDump.mark();
                             BlackBoxCore.get().launchApk(pkg, 0);
                             Thread.sleep(10000);
                             BlackBoxCore.get().stopPackage(pkg, 0);
@@ -1430,6 +1458,7 @@ public class MainActivity extends Activity {
             if (entries > last) last = entries;
             else if (round >= 2) break; // no growth -> the app dies at the same point
             try {
+                PairipJniDump.mark();
                 BlackBoxCore.get().launchApk(pkg, 0);
             } catch (Throwable ignored) {
             }
@@ -1657,6 +1686,7 @@ public class MainActivity extends Activity {
         RootShell.sh("mkdir -p /sdcard/MT2/dictionary && chmod 777 /sdcard/MT2 /sdcard/MT2/dictionary");
         log("dump dir: " + RootShell.sh("ls -ld /sdcard/MT2/dictionary").trim());
         mainHandler.post(() -> updateLoading(70, "Running " + row.appName + "..."));
+        PairipJniDump.mark();
         RootShell.launch(pkg);
         try {
             Thread.sleep(3000);
@@ -1752,7 +1782,7 @@ public class MainActivity extends Activity {
             vh.tvPackageName.setText(row.kind == 2
                     ? row.packageName + "\nPairIP VM" + (rootNeeded ? " · root phone needed" : "")
                     : row.kind == 1 ? row.packageName + "\nLicenseCheck only" : row.packageName);
-            if (row.icon != null) vh.imgAppIcon.setImageDrawable(row.icon);
+            vh.imgAppIcon.setImageDrawable(row.icon); // null clears a recycled row's icon
 
             if (row.vInstalled) {
                 vh.tvAction.setText(R.string.remove);

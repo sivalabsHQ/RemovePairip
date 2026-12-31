@@ -36,7 +36,6 @@ public class ReportsActivity extends Activity {
 
     static final File DUMP_ROOT = new File(Environment.getExternalStorageDirectory(), "sivalabs/pairip");
     static final File LEGACY_ROOT = new File(Environment.getExternalStorageDirectory(), "Pairip");
-    private static final int REQ_DONOR = 3001;
     private static final int REQ_APKS = 3002;
     private static final int REQ_INJECT = 3003;
     private DumpItem pendingInjectItem;
@@ -51,6 +50,10 @@ public class ReportsActivity extends Activity {
         final String packageName;
         String appName;
         String jsonPath;
+        /** cached dump entry count (computed in the background, never on the UI thread). */
+        int entries = -1;
+        /** cached path of the patched APK, or null. */
+        String patchedPath;
 
         DumpItem(String packageName, String appName, String jsonPath) {
             this.packageName = packageName;
@@ -73,7 +76,6 @@ public class ReportsActivity extends Activity {
 
     private View emptyContainer;
     private DumpsAdapter adapter;
-    private DumpItem pendingPatch;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -142,7 +144,11 @@ public class ReportsActivity extends Activity {
                         if (label != null) name = label.toString();
                     } catch (Exception ignored) {
                     }
-                    loaded.add(new DumpItem(pkg, name, path));
+                    DumpItem it = new DumpItem(pkg, name, path);
+                    it.entries = countDumpEntries(path);
+                    File pf = findPatchedFile(pkg);
+                    it.patchedPath = pf != null ? pf.getAbsolutePath() : null;
+                    loaded.add(it);
                 }
             }
             mainHandler.post(() -> {
@@ -163,7 +169,7 @@ public class ReportsActivity extends Activity {
             File json = new File(d, "pairip_dump.json");
             if (!json.exists()) continue;
             File target = new File(DUMP_ROOT, d.getName());
-            if (target.exists()) continue;
+            if (new File(target, "pairip_dump.json").exists()) continue;
             if (!DUMP_ROOT.exists()) DUMP_ROOT.mkdirs();
             if (copyDir(d, target)) {
                 // keep the old folder too - nothing is deleted
@@ -369,6 +375,7 @@ public class ReportsActivity extends Activity {
                     return;
                 }
                 mainHandler.post(() -> updateLoading(45, "Launching the app..."));
+                PairipJniDump.mark();
                 RootShell.launch(item.packageName);
                 Thread.sleep(20000);
                 RootShell.forceStop(item.packageName);
@@ -620,30 +627,6 @@ public class ReportsActivity extends Activity {
             });
             return;
         }
-        if (requestCode != REQ_DONOR || resultCode != RESULT_OK || data == null || data.getData() == null) return;
-        if (pendingPatch == null) return;
-        final DumpItem item = pendingPatch;
-        final Uri uri = data.getData();
-        Toast.makeText(this, "Patching...", Toast.LENGTH_SHORT).show();
-        bg(() -> {
-            try {
-                File donor = new File(getCacheDir(), "donor.apk");
-                try (InputStream in = getContentResolver().openInputStream(uri);
-                     OutputStream os = new FileOutputStream(donor)) {
-                    byte[] buf = new byte[65536];
-                    int n;
-                    while (in != null && (n = in.read(buf)) > 0) os.write(buf, 0, n);
-                }
-                File target = new File(getPackageManager().getApplicationInfo(item.packageName, 0).sourceDir);
-                File outDir = new File(DUMP_ROOT, item.packageName);
-                if (!outDir.exists()) outDir.mkdirs();
-                File out = new File(outDir, item.packageName + "_patched.apk");
-                String summary = ApkLogic.patchLibs(target, donor, out);
-                mainHandler.post(() -> Toast.makeText(this, summary, Toast.LENGTH_LONG).show());
-            } catch (Exception ex) {
-                mainHandler.post(() -> Toast.makeText(this, "Patch failed: " + ex.getMessage(), Toast.LENGTH_LONG).show());
-            }
-        });
     }
 
     /** Number of PairIP VM entries in a dump JSON (a small dump = incomplete patch). */
@@ -696,9 +679,8 @@ public class ReportsActivity extends Activity {
 
             tvName.setText("App Name : " + item.appName);
             tvPkg.setText("Package : " + item.packageName);
-            int entries = countDumpEntries(item.jsonPath);
             tvPath.setText("Json Path : " + item.jsonPath
-                    + (entries >= 0 ? "\nEntries : " + entries : ""));
+                    + (item.entries >= 0 ? "\nEntries : " + item.entries : ""));
 
             View btnDumpLib = convertView.findViewById(R.id.btnDumpLib);
             if (btnDumpLib != null) btnDumpLib.setOnClickListener(v -> pickInject(item));
@@ -709,8 +691,8 @@ public class ReportsActivity extends Activity {
                 pickApks(item);
                 return true;
             });
-            File patched = findPatchedFile(item.packageName);
-            if (patched != null) {
+            final File patched = item.patchedPath != null ? new File(item.patchedPath) : null;
+            if (patched != null && patched.exists()) {
                 btnOpenPatched.setVisibility(View.VISIBLE);
                 btnOpenPatched.setOnClickListener(v -> openLocation(patched));
             } else {

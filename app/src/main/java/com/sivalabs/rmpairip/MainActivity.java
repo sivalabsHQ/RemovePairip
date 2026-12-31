@@ -1606,15 +1606,21 @@ public class MainActivity extends Activity {
         }
         log("dumplib inject: " + parts.base + " (" + parts.all.size() + " apk(s))");
         if (!RootCheck.isRooted()) {
+            getSharedPreferences("rootneed", MODE_PRIVATE).edit()
+                    .putBoolean(pkg, true).apply();
             mainHandler.post(() -> {
                 hideLoading();
                 new android.app.AlertDialog.Builder(this)
-                        .setTitle("Dump lib injected")
+                        .setTitle("Root device needed")
                         .setMessage(parts.base.getAbsolutePath()
-                                + "\n\nInstall it as root (or with the signature check"
-                                + " disabled), open the app, then tap the row again.")
+                                + "\n\nThis phone is not rooted, so the injected APK cannot be"
+                                + " installed and launched automatically.\n\nUse a rooted device,"
+                                + " or install it manually with the signature check disabled,"
+                                + " open the app, then tap the row again. The row is marked"
+                                + " \"root needed\".")
                         .setPositiveButton("OK", null)
                         .show();
+                loadPairipApps();
             });
             return;
         }

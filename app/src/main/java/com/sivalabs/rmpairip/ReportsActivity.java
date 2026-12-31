@@ -298,7 +298,12 @@ public class ReportsActivity extends Activity {
             tvPath.setText(file.getAbsolutePath());
             TextView tvNote = v.findViewById(R.id.tvResultNote);
             if (tvNote != null) {
-                tvNote.setText((signed ? "Signed (debug key, v2/v3) - tap Install to install with root"
+                final boolean rooted = RootCheck.isRooted();
+                tvNote.setText((signed
+                        ? (rooted
+                        ? "Signed (v2/v3) - tap Install (root) to install it now"
+                        : "Signed (v2/v3) - unroot phone: uninstall the original app first, then"
+                        + " install this APK from the folder (tap Open Location)")
                         : "Unsigned APK - sign it before installing (e.g. apksigner / MT Manager)")
                         + "\nTap Open Location to open the folder in the file manager"
                         + (vmRunnerLeft > 0
@@ -462,6 +467,10 @@ public class ReportsActivity extends Activity {
                                 } catch (Throwable ignored) {
                                 }
                                 try {
+                                    LicenseCheckStub.apply(ReportsActivity.this, file);
+                                } catch (Throwable ignored) {
+                                }
+                                try {
                                     ExtractedMethodRestore.restore(ReportsActivity.this, file);
                                 } catch (Throwable ignored) {
                                 }
@@ -571,8 +580,12 @@ public class ReportsActivity extends Activity {
                                     + " not found in the picked file", Toast.LENGTH_LONG).show();
                         } else {
                             final boolean root = RootCheck.isRooted();
+                            if (!root) {
+                                getSharedPreferences("rootneed", MODE_PRIVATE).edit()
+                                        .putBoolean(item.packageName, true).apply();
+                            }
                             new AlertDialog.Builder(this)
-                                    .setTitle("Dump lib injected")
+                                    .setTitle(root ? "Dump lib injected" : "Root device needed")
                                     .setMessage(parts.base.getAbsolutePath()
                                             + "\n\n" + parts.all.size() + " apk(s): injected base +"
                                             + " re-signed splits"
@@ -580,7 +593,9 @@ public class ReportsActivity extends Activity {
                                             ? "\n\nTap Install & Run: the app is installed and opened,"
                                             + " the dump lands in MT2/dictionary and is collected"
                                             + " automatically."
-                                            : "\n\n1) Install it with the signature check disabled"
+                                            : "\n\nThis phone is not rooted, so the app cannot be"
+                                            + " installed and launched automatically.\n"
+                                            + "1) Install it with the signature check disabled"
                                             + " (CorePatch / LSPosed)\n2) Open the app and let it run"
                                             + " (the dump is written to MT2/dictionary)\n3) Come back,"
                                             + " tap the row - the JSON is collected automatically."))

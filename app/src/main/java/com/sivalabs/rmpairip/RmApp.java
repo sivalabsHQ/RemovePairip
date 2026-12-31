@@ -71,7 +71,9 @@ public class RmApp extends BoxApplication {
             AppLog.log(this, "container init failed: " + t);
         }
         AppLog.log(this, "ABI: " + java.util.Arrays.toString(android.os.Build.SUPPORTED_ABIS)
-                + " process64=" + is64Bit() + " emulator=" + isEmulator());
+                + " process64=" + is64Bit() + " emulator=" + isEmulator()
+                + " sdk=" + android.os.Build.VERSION.SDK_INT
+                + " page=" + pageSizeKb() + "KB");
         installCrashLogger();
         JavaDump.install(this);
         PairipJniDump.load(this);
@@ -148,6 +150,16 @@ public class RmApp extends BoxApplication {
             if (f != null && f.exists()) f.delete();
             sp.edit().putBoolean(KEY_SUCONF, true).apply();
         } catch (Throwable ignored) {
+        }
+    }
+
+    /** memory page size in KB (16 KB pages arrive with Android 15+ devices). */
+    public static int pageSizeKb() {
+        try {
+            long ps = android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE);
+            return (int) (ps / 1024);
+        } catch (Throwable t) {
+            return 4;
         }
     }
 }

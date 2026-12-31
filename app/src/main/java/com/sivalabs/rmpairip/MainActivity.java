@@ -216,8 +216,6 @@ public class MainActivity extends Activity {
         loadPairipApps();
         if (!RmApp.is64Bit()) {
             log("32-bit mode (armeabi-v7a): container uses the 32-bit native lib");
-            Toast.makeText(this, "32-bit mode: container uses the armeabi-v7a native lib",
-                    Toast.LENGTH_LONG).show();
         }
         if (!RmApp.containerLibPresent(this)) {
             log("container native lib missing for ABI " + RmApp.appAbi(this)
@@ -885,22 +883,31 @@ public class MainActivity extends Activity {
 
     private void requestAllFilesAccess() {
         try {
+            android.content.SharedPreferences sp = getSharedPreferences("rmpairip_fix", MODE_PRIVATE);
             if (android.os.Build.VERSION.SDK_INT >= 30) {
-                if (!Environment.isExternalStorageManager()) {
-                    Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                            Uri.parse("package:" + getPackageName()));
-                    startActivity(i);
+                if (Environment.isExternalStorageManager()) return; // already granted - no popup
+                if (sp.getBoolean("asked_all_files", false)) {
+                    log("all files access missing (already asked once, not prompting again)");
+                    return;
                 }
+                sp.edit().putBoolean("asked_all_files", true).apply();
+                Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(i);
                 return;
             }
             // Android 9/10 (LDPlayer 9 is Android 9): WRITE_EXTERNAL_STORAGE is a runtime permission,
             // without it the sivalabs folder can never be created
             if (checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                    != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{
-                        android.Manifest.permission.READ_EXTERNAL_STORAGE,
-                        android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_STORAGE_PERM);
+                    == PackageManager.PERMISSION_GRANTED) return; // already granted - no popup
+            if (sp.getBoolean("asked_storage", false)) {
+                log("storage permission missing (already asked once, not prompting again)");
+                return;
             }
+            sp.edit().putBoolean("asked_storage", true).apply();
+            requestPermissions(new String[]{
+                    android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_STORAGE_PERM);
         } catch (Exception ignored) {
         }
     }
@@ -1186,6 +1193,10 @@ public class MainActivity extends Activity {
                         if (entries2 > 0) {
                             Toast.makeText(this, "Dump ready · entries " + entries2
                                     + " - patch pannalaam", Toast.LENGTH_LONG).show();
+                        } else if (RootCheck.isRooted() && findRow(pkg) != null) {
+                            // rooted 32-bit phone: no popup, use the Dump lib path directly
+                            log("32-bit: container dump empty - rooted, switching to Dump lib");
+                            startDumpLibFlow(findRow(pkg));
                         } else {
                             show32BitDumpHelp(pkg);
                         }
@@ -1430,18 +1441,33 @@ public class MainActivity extends Activity {
                         + " (libPairipDumper.so is arm64-only) - dump needs a 64-bit device.";
                 log("32-bit dump unsupported: no dump hook in the armeabi-v7a native lib");
             } else if (total == 0) {
-                // the container run died before the PairIP VM initialised - no dump possible here
-                getSharedPreferences("rootneed", MODE_PRIVATE).edit()
-                        .putBoolean(pkg, true).apply();
-                msg = "Dump failed (entries 0): this app's PairIP anti-tamper kills the container."
-                        + " Root phone needed - container dump cannot do it.";
-                log("dump failed for " + pkg + ": root phone needed (container anti-tamper)");
+                // the container run died before the PairIP VM initialised
+                if (RootCheck.isRooted()) {
+                    // root is there - no "root needed" popup: switch to the Dump lib path
+                    getSharedPreferences("rootneed", MODE_PRIVATE).edit()
+                            .putBoolean(pkg, false).apply();
+                    log("container dump failed for " + pkg + " - rooted, switching to Dump lib");
+                    final AppRow row = findRow(pkg);
+                    if (row != null) {
+                        Toast.makeText(this, "Container dump failed - using Dump lib instead",
+                                Toast.LENGTH_SHORT).show();
+                        startDumpLibFlow(row);
+                        return;
+                    }
+                    msg = "Container dump failed - root is available, use Dump lib";
+                } else {
+                    getSharedPreferences("rootneed", MODE_PRIVATE).edit()
+                            .putBoolean(pkg, true).apply();
+                    msg = "Dump failed (entries 0): this app's PairIP anti-tamper kills the container."
+                            + " Root phone needed - container dump cannot do it.";
+                    log("dump failed for " + pkg + ": root phone needed (container anti-tamper)");
+                }
             } else {
                 getSharedPreferences("rootneed", MODE_PRIVATE).edit()
                         .putBoolean(pkg, false).apply();
             }
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
-            if (total == 0 && RmApp.is64Bit()) {
+            if (total == 0 && RmApp.is64Bit() && !RootCheck.isRooted()) {
                 new android.app.AlertDialog.Builder(this)
                         .setTitle("Root phone needed")
                         .setMessage(pkg + "\n\nThe app's PairIP anti-tamper kills the container"
@@ -1459,6 +1485,14 @@ public class MainActivity extends Activity {
      * so the container process dies at NativeCore.<clinit> (UnsatisfiedLinkError). The dump on
      * these ABIs goes through Dump lib inject (pairipjni has an x86_64 build).
      */
+    private AppRow findRow(String pkg) {
+        try {
+            for (AppRow r : rows) if (r.packageName.equals(pkg)) return r;
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
     private void startDumpLibFlow(final AppRow row) {
         log("container unsupported on ABI " + RmApp.appAbi(this) + " - dump lib inject path");
         getSharedPreferences("rootneed", MODE_PRIVATE).edit()

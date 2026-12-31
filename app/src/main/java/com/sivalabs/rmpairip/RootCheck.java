@@ -13,8 +13,20 @@ public final class RootCheck {
             "/data/adb/magisk/magisk", "/data/adb/ksu/bin/ksud"
     };
 
-    /** true when `su -c id` answers uid=0. */
+    private static Boolean cached;
+    private static long cachedAt;
+
+    /** true when `su -c id` answers uid=0 (cached for 10 s - su is slow). */
     public static boolean isRooted() {
+        long now = System.currentTimeMillis();
+        if (cached != null && now - cachedAt < 10000) return cached;
+        boolean r = check();
+        cached = r;
+        cachedAt = now;
+        return r;
+    }
+
+    private static boolean check() {
         try {
             Process p = new ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start();
             StringBuilder sb = new StringBuilder();

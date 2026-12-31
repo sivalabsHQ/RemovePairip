@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RemovePairip — Privacy Policy</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; max-width: 760px;
+         margin: 0 auto; padding: 28px 20px 60px; line-height: 1.55; }
+  h1 { font-size: 26px; margin-bottom: 4px; }
+  h2 { font-size: 18px; margin-top: 28px; }
+  .sub { opacity: .7; font-size: 14px; }
+  code { font-size: 13px; }
+  li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<h1>RemovePairip — Privacy Policy</h1>
+<p class="sub">App: SivaLabs RM PairIP (<code>com.sivalabs.rmpairip</code>) · version 1.0 · last updated 31 December 2026</p>
+
+<h2>Summary</h2>
+<p>RemovePairip runs entirely on your device. It does not collect, transmit, sell or share any
+personal data, and it has no analytics, no advertising SDK and no account.</p>
+
+<h2>What the app reads on your device</h2>
+<ul>
+  <li>The list of installed apps, to find apps protected with PairIP
+      (<code>QUERY_ALL_PACKAGES</code>).</li>
+  <li>Files you pick (an <code>.apks</code> / <code>.xapk</code> / <code>.apk</code> bundle) and the
+      folders it works in: <code>/storage/emulated/0/sivalabs/</code>,
+      <code>/storage/emulated/0/MT2/dictionary/</code>, <code>/storage/emulated/0/Pairip/</code>
+      (<code>MANAGE_EXTERNAL_STORAGE</code>).</li>
+  <li>The PairIP dump data of the apps you choose to analyse, written to
+      <code>sivalabs/pairip/&lt;package&gt;/pairip_dump.json</code>.</li>
+  <li>Root (<code>su</code>) only when you use a feature that needs it (install / launch an app,
+      read a dump from an app's private folder). Nothing runs as root unless you trigger it.</li>
+</ul>
+
+<h2>What stays on the device</h2>
+<p>Every file the app creates — dump JSON, patched and signed APKs, the injected APK, the log
+<code>rmpairip.log</code> and the app's own settings — stays in the folders listed above and in
+the app's private storage. Nothing is uploaded anywhere by the app.</p>
+
+<h2>Network</h2>
+<p>The app does not send your data anywhere. It has no server and no cloud sync. (The Android
+permission set includes network-related entries because the bundled container / patch libraries
+declare them; the app itself performs no upload.)</p>
+
+<h2>Third-party code bundled in the APK</h2>
+<ul>
+  <li>BlackBox container (virtual app runtime) — runs a target app inside this app's process.</li>
+  <li>dexlib2 / reandroid (APK and dex reading / rewriting), apksig (APK signing), smalifox engine.</li>
+  <li>PairipJNI self-dumper library (<code>libpairipjni.so</code>) — writes the dump JSON to
+      <code>MT2/dictionary</code>.</li>
+  <li>AndroidX / Kotlin runtime.</li>
+</ul>
+<p>These components run locally and do not send data.</p>
+
+<h2>Permissions and why</h2>
+<ul>
+  <li><b>All files access / storage</b> — read the picked bundle, write the dump and the patched APK.</li>
+  <li><b>Install unknown apps</b> — install the picked or the patched APK when you ask.</li>
+  <li><b>Query all packages</b> — find PairIP-protected apps on the phone.</li>
+  <li><b>Root (su)</b> — optional; only for install / launch / private-folder reads.</li>
+</ul>
+
+<h2>Children</h2>
+<p>The app is a developer / research tool and is not directed to children.</p>
+
+<h2>Changes</h2>
+<p>If this policy changes, the new version will be published with the app and dated above.</p>
+
+<h2>Contact</h2>
+<p>Siva V — <a href="mailto:vsiva9649@gmail.com">vsiva9649@gmail.com</a></p>
+</body>
+</html>

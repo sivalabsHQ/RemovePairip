@@ -353,3 +353,30 @@ arm64-v8a + x86/x86_64 builds): loaded in our process, it polls until the PairIP
 the junk classes and writes a json to `/storage/emulated/0/MT2/dictionary/`;
 `PairipJniDump.collect()` copies the newest file to `sivalabs/pairip/<pkg>/pairip_dump.json`.
 `JunkClasses` keeps the junk class name scan (used by JavaDump).
+
+
+## Alternative approach: Reseam + identity-crisis (signature spoofing, keep the PairIP VM)
+
+Another community method for PairIP apps (not used by this app yet - recorded for reference):
+
+- **Reseam** (reseam.app, github.com/Reseam/reseam) applies community patch bundles and
+  signs the result. **identity-crisis** (MadKarma) is a bundle that "shows re-signed apps
+  their original signature and removes Pairip" with these patches:
+  - `identityCrisis` - spoof the original signature (also for reflection / JNI checks)
+  - `spoofApkFileAccess` - ships the original APK files as deltas and redirects the app's
+    APK reads to them (patch the APKs as the store distributes them - merged or re-signed
+    APKs are rejected)
+  - `removePairip` - remove the PairIP VM (option `killVM`, `spoofInstaller`)
+  - `pairipVmIntegrity` - keep the PairIP VM running and feed it the original APK files so
+    its integrity check passes after re-signing
+- Termux flow (reseam-pairip): extract the reseam-pairip zip into
+  `~/.local/share/reseam-pairip`, replace `patched.der` / `patched.pk8` with your keystore,
+  import `reseam-signing.p12` (password 12345678) into Reseam Manager's signing keys.
+  Then: extract the Play APKs (original) -> patch with identity-crisis -> baseline APKs ->
+  edit base.apk -> `python finalize-pairip-apks.py --original original.apks --baseline
+  baseline.apks --edited-base base-edited.apk -o app-final.apks` -> install `final.apks`
+  as a bundle only (do not merge).
+- Reseam Manager accepts ECDSA P-256 keys for the p12; otherwise generate DER key + PK8.
+- Difference from this app: our pipeline merges the .apks and translates the VMRunner
+  calls (dump JSON) + neutralizes libpairipcore; the Reseam path keeps the VM alive and
+  spoofs the signature instead.

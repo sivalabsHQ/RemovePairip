@@ -118,10 +118,6 @@ public final class PairipJniDump {
         sinceMs = System.currentTimeMillis();
     }
 
-    public static void clearMark() {
-        sinceMs = 0L;
-    }
-
     public static int collect(Context ctx, String pkg) {
         try {
             File newest = null;

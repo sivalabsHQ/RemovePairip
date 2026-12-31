@@ -22,11 +22,11 @@ public final class AppLog {
     private AppLog() {}
 
     public static File file(Context c) {
+        // never create the folder here: a log call must not resurrect a folder the user just
+        // deleted (fresh-install cleanup) - use the external log only when it already exists
         try {
             File dir = new File(Environment.getExternalStorageDirectory(), "sivalabs/pairip");
-            if (!dir.exists()) dir.mkdirs();
-            File f = new File(dir, NAME);
-            if (dir.canWrite()) return f;
+            if (dir.isDirectory() && dir.canWrite()) return new File(dir, NAME);
         } catch (Throwable ignored) {
         }
         return new File(c.getFilesDir(), NAME);
@@ -75,8 +75,18 @@ public final class AppLog {
     }
 
     public static void clear(Context c) {
+        // both copies (external + app files dir), whichever one exists
         try {
             file(c).delete();
+        } catch (Throwable ignored) {
+        }
+        try {
+            new File(c.getFilesDir(), NAME).delete();
+        } catch (Throwable ignored) {
+        }
+        try {
+            new File(new File(Environment.getExternalStorageDirectory(), "sivalabs/pairip"), NAME)
+                    .delete();
         } catch (Throwable ignored) {
         }
     }

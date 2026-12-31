@@ -59,9 +59,6 @@ public class MainActivity extends Activity {
     private AppRow pendingDumpLibRow;
     private static final String ACTION_INSTALL_RESULT = "com.sivalabs.rmpairip.INSTALL_RESULT";
     private BroadcastReceiver installReceiver;
-    private Uri pickedUri;
-    private String pickedPkg;
-    private String pickedLabel;
     static final File DUMP_ROOT = new File(Environment.getExternalStorageDirectory(), "sivalabs/pairip");
     static final File LEGACY_ROOT = new File(Environment.getExternalStorageDirectory(), "Pairip");
 
@@ -146,7 +143,6 @@ public class MainActivity extends Activity {
 
         resumePendingDump();
         ensureDumpRoot();
-        checkFreshInstallCleanup();
         refreshRootStatus();
         JavaDump.install(this);
 
@@ -211,6 +207,7 @@ public class MainActivity extends Activity {
         }
 
         requestAllFilesAccess();
+        checkFreshInstallCleanup();
         loadPairipApps();
         log("device ABI " + RmApp.appAbi(this) + " (" + RmApp.abiClass(this)
                 + ") - ABI order: " + RmApp.abiOrder());
@@ -229,6 +226,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        checkFreshInstallCleanup(); // retry once the storage permission is granted
         loadPairipApps();
     }
 
@@ -614,23 +612,6 @@ public class MainActivity extends Activity {
         f.delete();
     }
 
-    private void showFileDialog(final Uri uri, final String pkg, final String label) {
-        pickedUri = uri;
-        pickedPkg = pkg;
-        pickedLabel = label;
-        final String[] actions = {"Install on Phone", "Dump JSON (Container)", "Patch APK"};
-        // NOTE: no setMessage() here - a message replaces the item list in AlertDialog
-        new android.app.AlertDialog.Builder(this)
-                .setTitle(pkg != null ? label + "  (" + pkg + ")" : label)
-                .setItems(actions, (d, which) -> {
-                    if (which == 0) installOnPhone(uri);
-                    else if (which == 1) fileDump(uri, pkg);
-                    else filePatch(uri, pkg);
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
     /**
      * Install the picked file on the phone itself (system installer, split-aware).
      * The original signatures are kept, so PairIP accepts the install and the app's splits
@@ -701,27 +682,45 @@ public class MainActivity extends Activity {
                 PackageInstaller installer = getPackageManager().getPackageInstaller();
                 PackageInstaller.SessionParams params =
                         new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                // the session size must be set: some OEMs reject commit() with
+                // STATUS_FAILURE_STORAGE (-4) when it is 0
+                long totalBytes = 0;
+                for (File f : apks) totalBytes += f.length();
+                params.setSize(totalBytes);
                 int id = installer.createSession(params);
                 PackageInstaller.Session session = installer.openSession(id);
-                int n = 0;
-                for (File f : apks) {
-                    try (java.io.InputStream in = new java.io.FileInputStream(f);
-                         java.io.OutputStream out = session.openWrite(f.getName(), 0, f.length())) {
-                        byte[] buf = new byte[65536];
-                        int r;
-                        while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
-                        session.fsync(out);
+                try {
+                    int n = 0;
+                    for (File f : apks) {
+                        try (java.io.InputStream in = new java.io.FileInputStream(f);
+                             java.io.OutputStream out = session.openWrite(f.getName(), 0, f.length())) {
+                            byte[] buf = new byte[65536];
+                            int r;
+                            while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
+                            session.fsync(out);
+                        }
+                        n++;
+                        final int done = n;
+                        mainHandler.post(() -> updateLoading(20 + done * 60 / apks.size(),
+                                "Writing " + done + "/" + apks.size() + " APKs..."));
                     }
-                    n++;
-                    final int done = n;
-                    mainHandler.post(() -> updateLoading(20 + done * 60 / apks.size(),
-                            "Writing " + done + "/" + apks.size() + " APKs..."));
+                    Intent resultIntent = new Intent(ACTION_INSTALL_RESULT).setPackage(getPackageName());
+                    android.app.PendingIntent pending = android.app.PendingIntent.getBroadcast(this, id, resultIntent,
+                            android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_MUTABLE);
+                    session.commit(pending.getIntentSender());
+                } catch (Throwable t) {
+                    // never leave the session open (it holds a full copy of the APKs)
+                    try {
+                        installer.abandonSession(id);
+                    } catch (Throwable ignored) {
+                    }
+                    throw t;
+                } finally {
+                    try {
+                        session.close();
+                    } catch (Throwable ignored) {
+                    }
                 }
-                Intent resultIntent = new Intent(ACTION_INSTALL_RESULT).setPackage(getPackageName());
-                android.app.PendingIntent pending = android.app.PendingIntent.getBroadcast(this, id, resultIntent,
-                        android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_MUTABLE);
-                session.commit(pending.getIntentSender());
-                session.close();
                 final int total = apks.size();
                 mainHandler.post(() -> {
                     hideLoading();
@@ -955,14 +954,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void toggleGms() {
-        if (GmsCore.isInstalledGoogleService(0)) {
-            uninstallGms();
-        } else {
-            installGms();
-        }
-    }
-
     private void uninstallGms() {
         Toast.makeText(this, "Uninstalling GMS...", Toast.LENGTH_SHORT).show();
         bg(() -> {
@@ -1056,7 +1047,7 @@ public class MainActivity extends Activity {
                     File patched = findPatchedApk(pkg);
                     if (patched == null) continue;
                     seen.add(pkg);
-                    loaded.add(new AppRow(pkg, pkg, null, false, false, true));
+                    loaded.add(new AppRow(pkg, pkg, null, false, false, true, true));
                 }
             }
 
@@ -1304,31 +1295,43 @@ public class MainActivity extends Activity {
         try {
             android.content.SharedPreferences sp = getSharedPreferences("rmpairip_fix", MODE_PRIVATE);
             if (sp.getBoolean("install_seen", false)) return;
+            // the old folders are invisible until the storage permission is granted - do not
+            // mark the install as seen yet, the check is retried from onResume / the permission
+            // callback once the access is there
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                if (!android.os.Environment.isExternalStorageManager()) return;
+            } else if (checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    != PackageManager.PERMISSION_GRANTED) {
+                return;
+            }
             sp.edit().putBoolean("install_seen", true).apply();
-            // a fresh install starts with a clean log: drop the old rmpairip.log
+            // a fresh install starts with a clean log: drop both log copies
             try {
                 AppLog.clear(this);
-                new File(getFilesDir(), "rmpairip.log").delete();
             } catch (Throwable ignored) {
             }
-            log("fresh install: old log cleared");
             final File root = new File(android.os.Environment.getExternalStorageDirectory(), "sivalabs");
-            // countFiles walks the whole folder - keep it off the UI thread
+            final File mt2 = new File(android.os.Environment.getExternalStorageDirectory(), "MT2/dictionary");
+            final File legacy = new File(android.os.Environment.getExternalStorageDirectory(), "Pairip");
+            // countFiles walks whole folders - keep it off the UI thread
             bg(() -> {
                 try {
-                    if (!root.exists()) return;
-                    final int n = countFiles(root);
+                    clearCacheDirs();
+                    final int n = countFiles(root) + countFiles(mt2) + countFiles(legacy);
+                    log("fresh install: old files = " + n + " (sivalabs, MT2/dictionary, Pairip)");
                     if (n == 0) return;
-                    log("fresh install: old sivalabs folder has " + n + " file(s)");
                     mainHandler.post(() -> new android.app.AlertDialog.Builder(this)
                             .setTitle("Old data found")
                             .setMessage(root.getAbsolutePath() + "\n\n" + n + " old file(s) from a"
-                                    + " previous install (dumps + patched APKs).\n\nDelete them?")
+                                    + " previous install (dumps + patched APKs, also"
+                                    + " MT2/dictionary and Pairip).\n\nDelete them?")
                             .setPositiveButton("Delete", (d, w) -> bg(() -> {
                                 deleteTree(root);
-                                log("fresh install cleanup: deleted " + root);
+                                deleteTree(mt2);
+                                deleteTree(legacy);
+                                log("fresh install cleanup: deleted sivalabs, MT2/dictionary, Pairip");
                                 mainHandler.post(() -> Toast.makeText(this,
-                                        "Old sivalabs folder cleaned", Toast.LENGTH_SHORT).show());
+                                        "Old files cleaned", Toast.LENGTH_SHORT).show());
                             }))
                             .setNegativeButton("Keep", null)
                             .show());
@@ -1338,6 +1341,16 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {
         }
     }
+
+    /** our own temp files (picked bundles, inject parts, vmstub, ...) - safe to drop. */
+    private void clearCacheDirs() {
+        try {
+            File[] c = getCacheDir().listFiles();
+            if (c != null) for (File f : c) deleteTree(f);
+        } catch (Throwable ignored) {
+        }
+    }
+
 
     private static int countFiles(File f) {
         if (f == null || !f.exists()) return 0;
@@ -1377,7 +1390,7 @@ public class MainActivity extends Activity {
                         });
                         return;
                     }
-                    autoDumpQueue(pkg);
+                    autoDumpQueue(pkg, true);
                 });
             }, 1500);
         } catch (Throwable ignored) {
@@ -1409,14 +1422,24 @@ public class MainActivity extends Activity {
     private static final String RESUME_PREFS = "dumpresume";
 
     private void autoDumpQueue(String pkg) {
+        autoDumpQueue(pkg, false);
+    }
+
+    private void autoDumpQueue(String pkg, boolean resuming) {
         if (!RmApp.containerLibPresent(this)) {
             log("auto dump skipped: no libPairipDumper.so for ABI " + RmApp.appAbi(this));
             getSharedPreferences(RESUME_PREFS, MODE_PRIVATE).edit().remove("pkg").apply();
             return;
         }
-        // a fresh auto dump starts the restart counter from 0 (it is per package, not global)
-        getSharedPreferences(RESUME_PREFS, MODE_PRIVATE).edit()
-                .putString("pkg", pkg).putInt("tries", 0).apply();
+        // a user-started dump resets the restart counter; a resume must NOT reset it, or the
+        // "max 3 restarts" guard can never trigger and the app re-dumps forever
+        if (resuming) {
+            getSharedPreferences(RESUME_PREFS, MODE_PRIVATE).edit()
+                    .putString("pkg", pkg).apply();
+        } else {
+            getSharedPreferences(RESUME_PREFS, MODE_PRIVATE).edit()
+                    .putString("pkg", pkg).putInt("tries", 0).apply();
+        }
         final int rounds = 5;
         int last = -1;
         for (int round = 1; round <= rounds; round++) {

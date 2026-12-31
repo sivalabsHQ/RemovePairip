@@ -55,15 +55,14 @@
 
         <TextView
             android:id="@+id/btnTheme"
-            android:layout_width="wrap_content"
-            android:layout_height="38dp"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:background="@drawable/bg_pill_lavender"
             android:gravity="center"
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
             android:text="Dark"
             android:textColor="?attr/cText"
-            android:textSize="13sp" />
+            android:textSize="13sp"  android:minHeight="40dp"  android:maxLines="1"  android:ellipsize="end"  android:autoSizeTextType="uniform"  android:autoSizeMinTextSize="10sp"  android:autoSizeMaxTextSize="13sp" />
     </LinearLayout>
 
     <!-- Action pills -->
@@ -75,8 +74,7 @@
 
         <LinearLayout
             android:id="@+id/btnReports"
-            android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_marginStart="5dp"
             android:layout_marginEnd="5dp"
             android:layout_weight="1"
@@ -84,7 +82,7 @@
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:orientation="horizontal">
+            android:orientation="horizontal" android:minHeight="48dp">
 
             <ImageView
                 android:layout_width="18dp"
@@ -105,15 +103,14 @@
 
         <LinearLayout
             android:id="@+id/btnFile"
-            android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_marginStart="5dp"
             android:layout_weight="1"
             android:background="@drawable/bg_pill_lavender"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:orientation="horizontal">
+            android:orientation="horizontal" android:minHeight="48dp">
 
             <ImageView
                 android:layout_width="18dp"
@@ -133,8 +130,7 @@
 
         <LinearLayout
             android:id="@+id/btnSmali"
-            android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_marginStart="5dp"
             android:layout_weight="1"
             android:background="@drawable/bg_pill_lavender"
@@ -143,14 +139,14 @@
             android:gravity="center"
             android:orientation="horizontal"
             android:paddingStart="8dp"
-            android:paddingEnd="8dp">
+            android:paddingEnd="8dp" android:minHeight="48dp">
 
             <ImageView
                 android:layout_width="18dp"
                 android:layout_height="18dp"
                 android:layout_marginEnd="6dp"
                 android:src="@drawable/ic_apk"
-                android:contentDescription="Smali" />
+                android:contentDescription="@null" />
 
             <TextView
                 android:id="@+id/tvSmaliLabel"
@@ -188,7 +184,7 @@
                 android:layout_height="18dp"
                 android:layout_marginEnd="6dp"
                 android:src="@drawable/ic_apk"
-                android:contentDescription="Merge" />
+                android:contentDescription="@null" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -217,7 +213,7 @@
                 android:layout_height="18dp"
                 android:layout_marginEnd="6dp"
                 android:src="@drawable/ic_copy"
-                android:contentDescription="Log" />
+                android:contentDescription="@null" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -331,7 +327,7 @@
             android:text="Working..."
             android:textColor="?attr/cText"
             android:textSize="19sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"  android:maxLines="3"  android:ellipsize="end" />
 
         <TextView
             android:id="@+id/tvLoadMsg"
@@ -341,7 +337,7 @@
             android:gravity="center"
             android:text="Starting..."
             android:textColor="?attr/cText2"
-            android:textSize="13sp" />
+            android:textSize="13sp"  android:maxLines="3"  android:ellipsize="end" />
 
         <ProgressBar
             android:id="@+id/loadingBar"

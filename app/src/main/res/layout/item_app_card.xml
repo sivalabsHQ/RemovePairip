@@ -42,8 +42,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:ellipsize="end"
-            android:maxLines="2"
+            android:ellipsize="end" android:maxLines="3"
             android:textColor="?attr/cText2"
             android:textSize="13sp" />
     </LinearLayout>
@@ -55,6 +54,6 @@
         android:fontFamily="sans-serif-medium"
         android:text="@string/inspect"
         android:textColor="?attr/cGreen"
-        android:textSize="15sp" />
+        android:textSize="15sp"  android:minWidth="64dp"  android:minHeight="48dp"  android:padding="12dp"  android:gravity="center" />
 
 </LinearLayout>

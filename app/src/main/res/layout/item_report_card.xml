@@ -33,7 +33,7 @@
             android:paddingEnd="12dp"
             android:text="Delete"
             android:textColor="?attr/cRed"
-            android:textSize="13sp" />
+            android:textSize="13sp"  android:minHeight="48dp"  android:minWidth="48dp"  android:maxLines="1"  android:ellipsize="end" />
     </LinearLayout>
 
     <TextView
@@ -93,8 +93,7 @@
 
         <TextView
             android:id="@+id/btnOpenPatched"
-            android:layout_width="0dp"
-            android:layout_height="42dp"
+            android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginEnd="8dp"
             android:background="@drawable/bg_pill_lavender"
@@ -107,12 +106,11 @@
             android:text="Open Patched"
             android:textColor="?attr/cText"
             android:textSize="13sp"
-            android:visibility="gone" />
+            android:visibility="gone"  android:minHeight="48dp"  android:maxLines="1"  android:ellipsize="end"  android:autoSizeTextType="uniform"  android:autoSizeMinTextSize="10sp"  android:autoSizeMaxTextSize="14sp" />
 
         <TextView
             android:id="@+id/btnDumpLib"
-            android:layout_width="0dp"
-            android:layout_height="42dp"
+            android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginEnd="8dp"
             android:background="@drawable/bg_pill_lavender"
@@ -124,12 +122,11 @@
             android:paddingEnd="8dp"
             android:text="Dump lib"
             android:textColor="?attr/cText"
-            android:textSize="14sp" />
+            android:textSize="14sp"  android:minHeight="48dp"  android:maxLines="1"  android:ellipsize="end"  android:autoSizeTextType="uniform"  android:autoSizeMinTextSize="10sp"  android:autoSizeMaxTextSize="14sp" />
 
         <TextView
             android:id="@+id/btnViewReport"
-            android:layout_width="0dp"
-            android:layout_height="42dp"
+            android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1"
             android:background="@drawable/bg_pill_purple"
             android:clickable="true"
@@ -140,7 +137,7 @@
             android:paddingEnd="8dp"
             android:text="@string/patch"
             android:textColor="#FFFFFF"
-            android:textSize="14sp" />
+            android:textSize="14sp"  android:minHeight="48dp"  android:maxLines="1"  android:ellipsize="end"  android:autoSizeTextType="uniform"  android:autoSizeMinTextSize="10sp"  android:autoSizeMaxTextSize="14sp" />
     </LinearLayout>
 
 </LinearLayout>

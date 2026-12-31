@@ -12,7 +12,20 @@ import java.util.zip.Deflater;
 /** Minimal zip writer: stored entries are 4096-byte aligned (extractNativeLibs=false safe). */
 public final class ZipWriter {
 
-    private static final int ALIGN = 4096;
+    /**
+     * entry alignment = the device page size (4096 on most phones, 16384 on an Android 15+
+     * 16 KB-page device - the loader refuses a 4 KB aligned .so there).
+     */
+    private static final int ALIGN = pageAlign();
+
+    private static int pageAlign() {
+        try {
+            long ps = android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE);
+            return (int) Math.max(4096L, Math.min(65535L, ps));
+        } catch (Throwable t) {
+            return 4096;
+        }
+    }
 
     private final OutputStream out;
     private long pos = 0;

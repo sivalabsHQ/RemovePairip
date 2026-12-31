@@ -231,9 +231,6 @@ public final class ExtractedMethodRestore {
                             outClasses.set(i, curMain);
                         }
                     }
-                    if (!outClasses.contains(curMain)) {
-                        // main class may come later in the list - handled by the byType swap below
-                    }
                 }
                 if (!changed) continue;
                 // rebuild the class list with the swapped main classes

@@ -25,6 +25,12 @@ public final class RootCheck {
         Boolean c = cached;
         long now = System.currentTimeMillis();
         if (c == null) {
+            if (isMainThread()) {
+                // never run su on the UI thread: answer with the last known value (false) and
+                // ask in the background - the next call sees the real answer
+                warmUp();
+                return false;
+            }
             c = check();
             cached = c;
             cachedAt = now;
@@ -37,6 +43,14 @@ public final class RootCheck {
             t.start();
         }
         return c;
+    }
+
+    private static boolean isMainThread() {
+        try {
+            return android.os.Looper.myLooper() == android.os.Looper.getMainLooper();
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     /** start the su check in the background (call from Application.onCreate). */

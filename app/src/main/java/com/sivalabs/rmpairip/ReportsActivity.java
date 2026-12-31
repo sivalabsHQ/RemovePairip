@@ -224,16 +224,6 @@ public class ReportsActivity extends Activity {
                 .show();
     }
 
-    private static boolean deleteRecursive(File f) {
-        if (f.isDirectory()) {
-            File[] children = f.listFiles();
-            if (children != null) {
-                for (File c : children) deleteRecursive(c);
-            }
-        }
-        return f.delete();
-    }
-
     private void editJsonPath(DumpItem item) {
         EditText et = new EditText(this);
         et.setInputType(InputType.TYPE_CLASS_TEXT);

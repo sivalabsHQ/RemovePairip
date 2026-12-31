@@ -23,7 +23,7 @@
         android:layout_marginTop="10dp"
         android:textColor="?attr/cText2"
         android:textSize="13sp"
-        android:typeface="monospace" />
+        android:typeface="monospace"  android:maxLines="3"  android:ellipsize="middle" />
 
     <TextView
         android:id="@+id/tvResultNote"
@@ -32,7 +32,7 @@
         android:layout_marginTop="8dp"
         android:text="Unsigned APK - sign it before installing"
         android:textColor="?attr/cText2"
-        android:textSize="12sp" />
+        android:textSize="12sp"  android:maxLines="10"  android:ellipsize="end" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -42,20 +42,18 @@
 
         <TextView
             android:id="@+id/btnResultClose"
-            android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginEnd="6dp"
             android:background="@drawable/bg_pill_lavender"
             android:gravity="center"
             android:text="Close"
             android:textColor="?attr/cText"
-            android:textSize="15sp" />
+            android:textSize="15sp"  android:minHeight="48dp"  android:maxLines="1"  android:ellipsize="end"  android:autoSizeTextType="uniform"  android:autoSizeMinTextSize="11sp"  android:autoSizeMaxTextSize="15sp" />
 
         <TextView
             android:id="@+id/btnResultOpen"
-            android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="6dp"
             android:background="@drawable/bg_pill_purple"
@@ -63,6 +61,6 @@
             android:text="Open Location"
             android:textColor="#FFFFFF"
             android:textSize="15sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"  android:minHeight="48dp"  android:maxLines="1"  android:ellipsize="end"  android:autoSizeTextType="uniform"  android:autoSizeMinTextSize="11sp"  android:autoSizeMaxTextSize="15sp" />
     </LinearLayout>
 </LinearLayout>

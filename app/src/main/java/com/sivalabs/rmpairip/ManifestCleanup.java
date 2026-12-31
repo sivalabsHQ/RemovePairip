@@ -100,11 +100,9 @@ public final class ManifestCleanup {
     /** java name of the original Application (superclass of the PairIP shell), or null. */
     private static String originalApplicationFromDex(File apk) {
         try (ZipFile z = new ZipFile(apk)) {
-            java.util.Enumeration<? extends ZipEntry> en = z.entries();
-            while (en.hasMoreElements()) {
-                ZipEntry e = en.nextElement();
-                String n = e.getName();
-                if (!n.startsWith("classes") || !n.endsWith(".dex")) continue;
+            for (String n : DexScan.dexNames(z)) {
+                ZipEntry e = z.getEntry(n);
+                if (e == null) continue;
                 byte[] b = readAll(z.getInputStream(e));
                 org.jf.dexlib2.dexbacked.DexBackedDexFile dex =
                         new org.jf.dexlib2.dexbacked.DexBackedDexFile(

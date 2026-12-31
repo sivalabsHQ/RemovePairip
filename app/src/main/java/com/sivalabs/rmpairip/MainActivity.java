@@ -214,12 +214,17 @@ public class MainActivity extends Activity {
 
         requestAllFilesAccess();
         loadPairipApps();
-        if (!RmApp.is64Bit()) {
-            log("32-bit mode (armeabi-v7a): container uses the 32-bit native lib");
+        log("device ABI " + RmApp.appAbi(this) + " (" + RmApp.abiClass(this)
+                + ") - ABI order: " + RmApp.abiOrder());
+        if (RmApp.isArm32(this)) {
+            log("32-bit ARM device: container uses the armeabi-v7a native lib");
+        } else if (RmApp.isX86Device(this)) {
+            log("x86 emulator: no container lib for this ABI - dump goes through Dump lib"
+                    + " inject (pairipjni x86 / x86_64)");
         }
         if (!RmApp.containerLibPresent(this)) {
             log("container native lib missing for ABI " + RmApp.appAbi(this)
-                    + " - x86_64 dump goes through Dump lib inject");
+                    + " - dump goes through Dump lib inject");
         }
     }
 
@@ -1144,7 +1149,7 @@ public class MainActivity extends Activity {
                     return;
                 }
                 mainHandler.post(() -> updateLoading(40, "Capturing PairIP dump..."));
-                if (!RmApp.is64Bit()) {
+                if (!RmApp.isArm64(this)) {
                     // 32-bit: no native dump hook - the Java side dump (JavaDump) writes the JSON
                     // right after the virtual Application is created
                     try {
@@ -1436,7 +1441,7 @@ public class MainActivity extends Activity {
             updateLoading(100, "Dump finished · entries " + total);
             hideLoading();
             String msg = "Auto dump finished · entries " + total;
-            if (total == 0 && !RmApp.is64Bit()) {
+            if (total == 0 && RmApp.isArm32(this)) {
                 msg = "32-bit phone: the PairIP dump hook lives only in the 64-bit native lib"
                         + " (libPairipDumper.so is arm64-only) - dump needs a 64-bit device.";
                 log("32-bit dump unsupported: no dump hook in the armeabi-v7a native lib");
@@ -1467,7 +1472,7 @@ public class MainActivity extends Activity {
                         .putBoolean(pkg, false).apply();
             }
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
-            if (total == 0 && RmApp.is64Bit() && !RootCheck.isRooted()) {
+            if (total == 0 && RmApp.isArm64(this) && !RootCheck.isRooted()) {
                 new android.app.AlertDialog.Builder(this)
                         .setTitle("Root phone needed")
                         .setMessage(pkg + "\n\nThe app's PairIP anti-tamper kills the container"

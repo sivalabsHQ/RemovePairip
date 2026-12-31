@@ -69,11 +69,9 @@ public final class JunkClasses {
             if (ai.splitSourceDirs != null) for (String s : ai.splitSourceDirs) paths.add(s);
             for (String path : paths) {
                 try (ZipFile z = new ZipFile(path)) {
-                    Enumeration<? extends ZipEntry> en = z.entries();
-                    while (en.hasMoreElements()) {
-                        ZipEntry e = en.nextElement();
-                        String n = e.getName();
-                        if (!n.startsWith("classes") || !n.endsWith(".dex")) continue;
+                    for (String n : DexScan.dexNames(z)) {
+                        ZipEntry e = z.getEntry(n);
+                        if (e == null) continue;
                         byte[] b;
                         try (InputStream in = z.getInputStream(e)) {
                             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();

@@ -155,6 +155,7 @@ public final class LicenseCheckStub {
                     }
                 }
             }
+            dexes = DexScan.sortDexMap(dexes);
             int total = 0;
             File tmp = new File(ctx.getCacheDir(), "licstub.dex");
             for (Map.Entry<String, byte[]> d : dexes.entrySet()) {

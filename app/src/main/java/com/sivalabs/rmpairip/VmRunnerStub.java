@@ -143,11 +143,9 @@ public final class VmRunnerStub {
             List<String> replaced = new ArrayList<>();
             int total = 0;
             try (ZipFile z = new ZipFile(apk)) {
-                Enumeration<? extends ZipEntry> en = z.entries();
-                while (en.hasMoreElements()) {
-                    ZipEntry e = en.nextElement();
-                    String n = e.getName();
-                    if (!n.startsWith("classes") || !n.endsWith(".dex")) continue;
+                for (String n : DexScan.dexNames(z)) {
+                    ZipEntry e = z.getEntry(n);
+                    if (e == null) continue;
                     File src = new File(dir, n);
                     try (InputStream in = z.getInputStream(e);
                          OutputStream os = new FileOutputStream(src)) {

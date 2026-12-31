@@ -101,6 +101,7 @@ public final class PairipClassCleanup {
                     }
                 }
             }
+            dexes = DexScan.sortDexMap(dexes);
             if (dexes.isEmpty()) return 0;
 
             // all pairip types + what the rest of the app references

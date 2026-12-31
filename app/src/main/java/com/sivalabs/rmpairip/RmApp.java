@@ -38,6 +38,59 @@ public class RmApp extends BoxApplication {
         }
     }
 
+    /**
+     * ABIs this device can run, in the order they must be tried:
+     *  x86_64 emulator -> x86_64, x86, arm64-v8a, armeabi-v7a (ARM through translation)
+     *  arm64 device    -> arm64-v8a, armeabi-v7a
+     *  arm32 device    -> armeabi-v7a only
+     * Build.SUPPORTED_ABIS already gives the device's own preference order; the fallbacks a
+     * 64-bit device / emulator can also run are appended.
+     */
+    public static java.util.List<String> abiOrder() {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        try {
+            for (String a : android.os.Build.SUPPORTED_ABIS) out.add(a);
+        } catch (Throwable ignored) {
+        }
+        boolean x86 = out.contains("x86_64") || out.contains("x86");
+        if (x86) {
+            out.add("x86_64");
+            out.add("x86");
+            out.add("arm64-v8a");
+            out.add("armeabi-v7a");
+        } else if (out.contains("arm64-v8a")) {
+            out.add("armeabi-v7a");
+        } else {
+            out.add("armeabi-v7a");
+        }
+        return new java.util.ArrayList<>(out);
+    }
+
+    /** the ABI class of this device: "arm64" | "arm32" | "x86_64" | "x86". */
+    public static String abiClass(Context ctx) {
+        String abi = appAbi(ctx);
+        if (abi == null) return "?";
+        if (abi.startsWith("arm64")) return "arm64";
+        if (abi.startsWith("armeabi")) return "arm32";
+        if (abi.equals("x86_64")) return "x86_64";
+        if (abi.equals("x86")) return "x86";
+        return abi;
+    }
+
+    /** true on a 64-bit ARM device (the only one with the PairIP dump hook in the container). */
+    public static boolean isArm64(Context ctx) {
+        return "arm64".equals(abiClass(ctx));
+    }
+
+    public static boolean isArm32(Context ctx) {
+        return "arm32".equals(abiClass(ctx));
+    }
+
+    public static boolean isX86Device(Context ctx) {
+        String c = abiClass(ctx);
+        return c != null && c.startsWith("x86");
+    }
+
     /** The app's own ABI, from its native library folder (…/lib/x86_64 → "x86_64"). */
     public static String appAbi(Context ctx) {
         try {
@@ -56,10 +109,47 @@ public class RmApp extends BoxApplication {
     public static boolean containerLibPresent(Context ctx) {
         try {
             String dir = ctx.getApplicationInfo().nativeLibraryDir;
-            return dir != null && new File(dir, "libPairipDumper.so").exists();
+            if (dir != null && new File(dir, "libPairipDumper.so").exists()) return true;
+            // check the other ABIs this device can run, in the device's preference order
+            if (dir != null) {
+                File parent = new File(dir).getParentFile();
+                if (parent != null) {
+                    for (String abi : abiOrder()) {
+                        File f = new File(new File(parent, abi), "libPairipDumper.so");
+                        if (f.exists()) return true;
+                    }
+                }
+            }
+            return false;
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    /**
+     * Which native libs are present for the ABIs this device can run (device order):
+     * dump = libPairipDumper.so (container + dump hook, ARM only), jni = libpairipjni.so
+     * (PairipJNI self-dumper, all 4 ABIs).
+     */
+    public static String libsSummary(Context ctx) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            File dir = new File(ctx.getApplicationInfo().nativeLibraryDir);
+            File parent = dir.getParentFile();
+            if (parent != null) {
+                for (String abi : abiOrder()) {
+                    File d = new File(parent, abi);
+                    boolean dump = new File(d, "libPairipDumper.so").exists();
+                    boolean jni = new File(d, "libpairipjni.so").exists();
+                    if (dump || jni) {
+                        sb.append(abi).append("(dump=").append(dump ? "Y" : "N")
+                                .append(",jni=").append(jni ? "Y" : "N").append(") ");
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return sb.toString().trim();
     }
 
     @Override
@@ -71,9 +161,11 @@ public class RmApp extends BoxApplication {
             AppLog.log(this, "container init failed: " + t);
         }
         AppLog.log(this, "ABI: " + java.util.Arrays.toString(android.os.Build.SUPPORTED_ABIS)
+                + " abi=" + appAbi(this) + " class=" + abiClass(this)
                 + " process64=" + is64Bit() + " emulator=" + isEmulator()
                 + " sdk=" + android.os.Build.VERSION.SDK_INT
-                + " page=" + pageSizeKb() + "KB");
+                + " page=" + pageSizeKb() + "KB"
+                + " libs: " + libsSummary(this));
         installCrashLogger();
         JavaDump.install(this);
         PairipJniDump.load(this);

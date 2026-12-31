@@ -132,6 +132,7 @@ public final class ExtractedMethodRestore {
                     }
                 }
             }
+            dexes = DexScan.sortDexMap(dexes);
             int restored = 0;
             for (Map.Entry<String, byte[]> d : dexes.entrySet()) {
                 DexBackedDexFile dex = new DexBackedDexFile(Opcodes.forApi(24), d.getValue());

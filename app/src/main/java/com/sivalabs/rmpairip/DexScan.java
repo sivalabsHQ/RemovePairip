@@ -89,11 +89,9 @@ public final class DexScan {
     public static int countVmRunnerInvokes(String apkPath) {
         int total = 0;
         try (ZipFile z = new ZipFile(apkPath)) {
-            java.util.Enumeration<? extends ZipEntry> en = z.entries();
-            while (en.hasMoreElements()) {
-                ZipEntry e = en.nextElement();
-                String n = e.getName();
-                if (!n.startsWith("classes") || !n.endsWith(".dex")) continue;
+            for (String n : dexNames(z)) {
+                ZipEntry e = z.getEntry(n);
+                if (e == null) continue;
                 try (InputStream in = z.getInputStream(e)) {
                     ByteArrayOutputStream bos = new ByteArrayOutputStream();
                     byte[] buf = new byte[65536];
@@ -106,5 +104,39 @@ public final class DexScan {
         } catch (Throwable ignored) {
         }
         return total;
+    }
+
+    /** classes.dex -> 1, classes2.dex -> 2 ... (0 for a non-dex name). */
+    public static int dexIndex(String name) {
+        if (name == null || !name.startsWith("classes") || !name.endsWith(".dex")) return 0;
+        String mid = name.substring("classes".length(), name.length() - ".dex".length());
+        if (mid.isEmpty()) return 1;
+        try {
+            return Integer.parseInt(mid);
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /** the dex entry names of a zip in order: classes.dex, classes2.dex, classes3.dex ... */
+    public static java.util.List<String> dexNames(ZipFile z) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        java.util.Enumeration<? extends ZipEntry> en = z.entries();
+        while (en.hasMoreElements()) {
+            String n = en.nextElement().getName();
+            if (dexIndex(n) > 0) out.add(n);
+        }
+        out.sort((a, b) -> dexIndex(a) - dexIndex(b));
+        return out;
+    }
+
+    /** re-orders a name -> bytes map by dex index (classes.dex first). */
+    public static java.util.LinkedHashMap<String, byte[]> sortDexMap(
+            java.util.Map<String, byte[]> in) {
+        java.util.List<String> names = new java.util.ArrayList<>(in.keySet());
+        names.sort((a, b) -> dexIndex(a) - dexIndex(b));
+        java.util.LinkedHashMap<String, byte[]> out = new java.util.LinkedHashMap<>();
+        for (String n : names) out.put(n, in.get(n));
+        return out;
     }
 }

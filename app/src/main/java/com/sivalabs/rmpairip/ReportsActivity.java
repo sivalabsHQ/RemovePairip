@@ -461,6 +461,14 @@ public class ReportsActivity extends Activity {
                                     ManifestCleanup.removePairipResources(ReportsActivity.this, file);
                                 } catch (Throwable ignored) {
                                 }
+                                try {
+                                    ExtractedMethodRestore.restore(ReportsActivity.this, file);
+                                } catch (Throwable ignored) {
+                                }
+                                try {
+                                    PairipClassCleanup.removeUnused(ReportsActivity.this, file);
+                                } catch (Throwable ignored) {
+                                }
                                 hideLoading();
                                 loadDumps();
                                 showResultDialog(file);

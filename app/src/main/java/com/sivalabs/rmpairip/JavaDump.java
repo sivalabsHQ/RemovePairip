@@ -122,11 +122,14 @@ public final class JavaDump {
                     for (Field f : c.getDeclaredFields()) {
                         if (!Modifier.isStatic(f.getModifiers())) continue;
                         f.setAccessible(true);
-                        if (typeName == null) typeName = f.getType().getName();
                         Object v = f.get(null);
+                        // the VM payload is the array field - its type is the "type" entry
+                        if (typeName == null && v != null && v.getClass().isArray()) {
+                            typeName = f.getType().getName();
+                        }
                         fobj.put(f.getName(), v == null ? JSONObject.NULL : String.valueOf(v));
                     }
-                    if (typeName == null) continue;
+                    if (typeName == null) typeName = c.getName();
                     obj.put("type", typeName);
                     obj.put("fields", fobj);
                     root.put(c.getName(), obj);

@@ -87,37 +87,77 @@ public final class VmRunnerStub {
         return new ImmutableMethodImplementation(regs, insns, null, null);
     }
 
+    /** delegates to the original class and swaps only the stubbed methods (no full copy). */
+    private static final class StubbedClass implements ClassDef {
+        private final ClassDef base;
+        private final java.util.Map<String, Method> repl;
+
+        StubbedClass(ClassDef base, java.util.Map<String, Method> repl) {
+            this.base = base;
+            this.repl = repl;
+        }
+
+        private static String key(Method m) {
+            return m.getName() + "|" + m.getParameterTypes();
+        }
+
+        public String getType() { return base.getType(); }
+        public int getAccessFlags() { return base.getAccessFlags(); }
+        public String getSuperclass() { return base.getSuperclass(); }
+        public List<String> getInterfaces() { return base.getInterfaces(); }
+        public String getSourceFile() { return base.getSourceFile(); }
+        public java.util.Set<? extends org.jf.dexlib2.iface.Annotation> getAnnotations() {
+            return base.getAnnotations();
+        }
+        public Iterable<? extends org.jf.dexlib2.iface.Field> getStaticFields() {
+            return base.getStaticFields();
+        }
+        public Iterable<? extends org.jf.dexlib2.iface.Field> getInstanceFields() {
+            return base.getInstanceFields();
+        }
+        public Iterable<? extends org.jf.dexlib2.iface.Field> getFields() { return base.getFields(); }
+        public Iterable<? extends Method> getDirectMethods() { return swap(base.getDirectMethods()); }
+        public Iterable<? extends Method> getVirtualMethods() { return swap(base.getVirtualMethods()); }
+        public Iterable<? extends Method> getMethods() { return swap(base.getMethods()); }
+        public int compareTo(CharSequence o) { return base.compareTo(o); }
+        public int length() { return base.length(); }
+        public char charAt(int i) { return base.charAt(i); }
+        public CharSequence subSequence(int a, int b) { return base.subSequence(a, b); }
+        public boolean equals(Object o) { return base.equals(o); }
+        public int hashCode() { return base.hashCode(); }
+        public void validateReference()
+                throws org.jf.dexlib2.iface.reference.Reference.InvalidReferenceException {
+            base.validateReference();
+        }
+
+        private Iterable<? extends Method> swap(Iterable<? extends Method> in) {
+            List<Method> out = new ArrayList<>();
+            for (Method m : in) {
+                Method r = repl.get(key(m));
+                out.add(r != null ? r : m);
+            }
+            return out;
+        }
+    }
+
     private static int stubDex(File in, File out) throws Exception {
         DexBackedDexFile dex = DexFileFactory.loadDexFile(in, Opcodes.forApi(24));
         List<ClassDef> classes = new ArrayList<>();
         int stubbed = 0;
         for (ClassDef cd : dex.getClasses()) {
-            List<Method> direct = new ArrayList<>();
-            List<Method> virt = new ArrayList<>();
-            for (Method m : cd.getDirectMethods()) {
-                if (callsVmRunner(m.getImplementation())) {
-                    direct.add(new ImmutableMethod(m.getDefiningClass(), m.getName(), m.getParameters(),
-                            m.getReturnType(), m.getAccessFlags(), m.getAnnotations(),
-                            m.getHiddenApiRestrictions(), defaultReturn(m.getReturnType(), insSize(m))));
-                    stubbed++;
-                } else {
-                    direct.add(m);
-                }
+            java.util.Map<String, Method> repl = new java.util.HashMap<>();
+            for (Method m : cd.getMethods()) {
+                if (!callsVmRunner(m.getImplementation())) continue;
+                repl.put(m.getName() + "|" + m.getParameterTypes(),
+                        new ImmutableMethod(m.getDefiningClass(), m.getName(), m.getParameters(),
+                                m.getReturnType(), m.getAccessFlags(), m.getAnnotations(),
+                                m.getHiddenApiRestrictions(),
+                                defaultReturn(m.getReturnType(), insSize(m))));
+                stubbed++;
             }
-            for (Method m : cd.getVirtualMethods()) {
-                if (callsVmRunner(m.getImplementation())) {
-                    virt.add(new ImmutableMethod(m.getDefiningClass(), m.getName(), m.getParameters(),
-                            m.getReturnType(), m.getAccessFlags(), m.getAnnotations(),
-                            m.getHiddenApiRestrictions(), defaultReturn(m.getReturnType(), insSize(m))));
-                    stubbed++;
-                } else {
-                    virt.add(m);
-                }
-            }
-            classes.add(new ImmutableClassDef(cd.getType(), cd.getAccessFlags(), cd.getSuperclass(),
-                    cd.getInterfaces(), cd.getSourceFile(), cd.getAnnotations(), cd.getStaticFields(),
-                    cd.getInstanceFields(), direct, virt));
+            classes.add(repl.isEmpty() ? cd : new StubbedClass(cd, repl));
         }
+        if (stubbed == 0) return 0; // nothing to write
         DexFileFactory.writeDexFile(out.getPath(), new ImmutableDexFile(dex.getOpcodes(), classes));
         return stubbed;
     }
@@ -187,11 +227,12 @@ public final class VmRunnerStub {
                 }
                 zw.finish();
             }
-            if (apk.delete() && tmp.renameTo(apk)) {
+            if (ApkFiles.replace(tmp, apk)) {
                 AppLog.log(ctx, "VMRunner stub: " + total + " methods in " + replaced);
                 return total;
             }
-            tmp.delete();
+            AppLog.log(ctx, "VMRunner stub: replace failed - new file kept at "
+                    + tmp.getAbsolutePath());
         } catch (Throwable t) {
             AppLog.log(ctx, "VMRunner stub failed: " + t);
         }

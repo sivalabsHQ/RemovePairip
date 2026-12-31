@@ -83,12 +83,7 @@ public final class DumpLibInject {
                 "loadLibrary", Collections.singletonList("Ljava/lang/String;"), "V");
         ImmutableStringReference name = new ImmutableStringReference(LIB_NAME);
         List<Instruction> insns = new ArrayList<>();
-        if (impl == null) {
-            insns.add(new ImmutableInstruction21c(Opcode.CONST_STRING, 0, name));
-            insns.add(new ImmutableInstruction3rc(Opcode.INVOKE_STATIC_RANGE, 0, 1, sysLoad));
-            insns.add(new ImmutableInstruction10x(Opcode.RETURN_VOID));
-            return new ImmutableMethodImplementation(1, insns, null, null);
-        }
+        if (impl == null) return null; // abstract / native - nothing to inject into
         int locals = impl.getRegisterCount() - insSize(m);
         if (locals < 1) return null; // no free local - skip this method
         int r = 0; // a local register is undefined at method entry -> safe scratch
@@ -112,11 +107,6 @@ public final class DumpLibInject {
         }
         return new ImmutableMethodImplementation(impl.getRegisterCount(), insns,
                 tbs.isEmpty() ? null : tbs, null);
-    }
-
-    private static boolean isTargetName(String name) {
-        return "<clinit>".equals(name) || "attachBaseContext".equals(name)
-                || "onCreate".equals(name) || "<init>".equals(name);
     }
 
     /**

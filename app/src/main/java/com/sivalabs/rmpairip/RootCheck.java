@@ -13,32 +13,69 @@ public final class RootCheck {
             "/data/adb/magisk/magisk", "/data/adb/ksu/bin/ksud"
     };
 
-    private static Boolean cached;
-    private static long cachedAt;
+    private static volatile Boolean cached;
+    private static volatile long cachedAt;
 
-    /** true when `su -c id` answers uid=0 (cached for 10 s - su is slow). */
+    /**
+     * true when `su -c id` answers uid=0. Never blocks the caller for long: the answer is cached
+     * and a stale value is refreshed on a background thread (an unanswered Magisk prompt must not
+     * freeze the UI thread).
+     */
     public static boolean isRooted() {
+        Boolean c = cached;
         long now = System.currentTimeMillis();
-        if (cached != null && now - cachedAt < 10000) return cached;
-        boolean r = check();
-        cached = r;
-        cachedAt = now;
-        return r;
+        if (c == null) {
+            c = check();
+            cached = c;
+            cachedAt = now;
+            return c;
+        }
+        if (now - cachedAt > 10000) {
+            cachedAt = now;
+            Thread t = new Thread(() -> cached = check());
+            t.setDaemon(true);
+            t.start();
+        }
+        return c;
+    }
+
+    /** start the su check in the background (call from Application.onCreate). */
+    public static void warmUp() {
+        if (cached != null) return;
+        Thread t = new Thread(() -> {
+            cached = check();
+            cachedAt = System.currentTimeMillis();
+        });
+        t.setDaemon(true);
+        t.start();
     }
 
     private static boolean check() {
+        Process p = null;
         try {
-            Process p = new ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start();
-            StringBuilder sb = new StringBuilder();
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-                String line;
-                while ((line = r.readLine()) != null) sb.append(line);
+            p = new ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start();
+            final Process fp = p;
+            final StringBuilder sb = new StringBuilder();
+            Thread reader = new Thread(() -> {
+                try (BufferedReader r = new BufferedReader(
+                        new InputStreamReader(fp.getInputStream()))) {
+                    String line;
+                    while ((line = r.readLine()) != null) sb.append(line);
+                } catch (Throwable ignored) {
+                }
+            });
+            reader.setDaemon(true);
+            reader.start();
+            // an unanswered root prompt must not hang the caller
+            if (!p.waitFor(5000, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                p.destroy();
+                return false;
             }
-            p.waitFor();
+            reader.join(500);
             if (sb.toString().contains("uid=0")) return true;
         } catch (Throwable ignored) {
+            if (p != null) p.destroy();
         }
-        // fall back: an su binary exists (the grant dialog may just not be answered yet)
         for (String path : SU_PATHS) {
             try {
                 if (new java.io.File(path).exists()) return true;

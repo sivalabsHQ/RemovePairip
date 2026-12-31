@@ -80,11 +80,13 @@ public final class PairipLibFix {
      * return JNI_VERSION_1_6 immediately; its exports (ExecuteProgram) stay, so libhermes.so
      * still resolves them.
      */
-    public static byte[] neutralize(byte[] so) {
+    public static byte[] neutralize(byte[] orig) {
+        byte[] so = orig;
         try {
-            if ((so[0] & 0xFF) != 0x7F || so[1] != 'E' || so[2] != 'L' || so[3] != 'F') return so;
+            if ((so[0] & 0xFF) != 0x7F || so[1] != 'E' || so[2] != 'L' || so[3] != 'F') return orig;
             if (so[4] == 1) return neutralize32(so); // armeabi-v7a
-            if (so[4] != 2) return so; // ELF64 only from here
+            if (so[4] != 2) return orig; // ELF64 only from here
+            so = so.clone(); // patch a copy - a half patched lib must never be returned
             long phoff = u64(so, 0x20);
             int phentsize = u16(so, 0x36);
             int phnum = u16(so, 0x38);
@@ -112,7 +114,8 @@ public final class PairipLibFix {
             int symOff = vaddrToOff(so, symtab);
             int strOff = vaddrToOff(so, strtab);
             if (symOff < 0 || strOff < 0) return so;
-            for (int p = symOff; p < strOff - 24; p += 24) {
+            int symEnd = strOff > symOff ? strOff : so.length;
+            for (int p = symOff; p < symEnd - 24; p += 24) {
                 int stName = u32(so, p);
                 if (stName <= 0 || stName >= strsz) continue;
                 StringBuilder nm = new StringBuilder();
@@ -122,7 +125,7 @@ public final class PairipLibFix {
                 if ("JNI_OnLoad".equals(nm.toString())) {
                     long v = u64(so, p + 8);
                     int off = vaddrToOff(so, v);
-                    if (off > 0) {
+                    if (off > 0 && off + 12 <= so.length) {
                         put32(so, off, 0x52A00020);       // movz w0, #1, lsl #16
                         put32(so, off + 4, 0x728000C0);   // movk w0, #6
                         put32(so, off + 8, 0xD65F03C0);   // ret  (returns JNI_VERSION_1_6)
@@ -131,6 +134,7 @@ public final class PairipLibFix {
                 }
             }
         } catch (Throwable ignored) {
+            return orig;
         }
         return so;
     }
@@ -154,7 +158,8 @@ public final class PairipLibFix {
     }
 
     /** ELF32 (armeabi-v7a) variant: same two patches, ARM or Thumb JNI_OnLoad. */
-    private static byte[] neutralize32(byte[] so) {
+    private static byte[] neutralize32(byte[] orig) {
+        byte[] so = orig.clone();
         try {
             long phoff = u32(so, 0x1C);
             int phentsize = u16(so, 0x2A);
@@ -179,11 +184,12 @@ public final class PairipLibFix {
                 else if (tag == 5) strtab = val;
                 else if (tag == 10) strsz = val;
             }
-            if (symtab < 0 || strtab < 0) return so;
+            if (symtab < 0 || strtab < 0) return orig;
             int symOff = vaddrToOff32(so, symtab);
             int strOff = vaddrToOff32(so, strtab);
-            if (symOff < 0 || strOff < 0) return so;
-            for (int p = symOff; p < strOff - 16; p += 16) {
+            if (symOff < 0 || strOff < 0) return orig;
+            int symEnd = strOff > symOff ? strOff : so.length;
+            for (int p = symOff; p < symEnd - 16; p += 16) {
                 int stName = u32(so, p);
                 if (stName <= 0 || stName >= strsz) continue;
                 StringBuilder nm = new StringBuilder();
@@ -194,7 +200,7 @@ public final class PairipLibFix {
                     long v = u32(so, p + 4) & 0xFFFFFFFFL;
                     boolean thumb = (v & 1) == 1;
                     int off = vaddrToOff32(so, thumb ? v - 1 : v);
-                    if (off > 0) {
+                    if (off > 0 && off + 12 <= so.length) {
                         if (thumb) {
                             // movw r0,#6 ; movt r0,#1 ; bx lr   (T32)
                             put16(so, off, 0xF240);
@@ -213,6 +219,7 @@ public final class PairipLibFix {
                 }
             }
         } catch (Throwable ignored) {
+            return orig;
         }
         return so;
     }
@@ -263,6 +270,11 @@ public final class PairipLibFix {
     /** The lib may live in base.apk / splits inside an .apks / .apkm / .xapk bundle. */
     private static List<Object[]> findAllInBundle(File bundle) {
         List<Object[]> out = new ArrayList<>();
+        // the picked file may itself be an APK (not an .apks bundle)
+        try (ZipFile z0 = new ZipFile(bundle)) {
+            if (z0.getEntry("AndroidManifest.xml") != null) return findAllInApk(bundle);
+        } catch (Throwable ignored) {
+        }
         try (ZipFile z = new ZipFile(bundle)) {
             Enumeration<? extends ZipEntry> en = z.entries();
             while (en.hasMoreElements()) {
@@ -368,15 +380,14 @@ public final class PairipLibFix {
                     tmp.delete();
                     return false;
                 }
-                if (patched.delete()) {
-                    if (tmp.renameTo(patched)) {
-                        AppLog.log(ctx, "restored " + added + " libpairipcore.so ("
-                                + String.valueOf(found.keySet()) + ")");
-                        return true;
-                    }
+                if (ApkFiles.replace(tmp, patched)) {
+                    AppLog.log(ctx, "restored " + added + " libpairipcore.so ("
+                            + String.valueOf(found.keySet()) + ")");
+                    return true;
                 }
+                AppLog.log(ctx, "libpairipcore restore: replace failed - kept "
+                        + tmp.getAbsolutePath());
             }
-            tmp.delete();
         } catch (Throwable t) {
             AppLog.log(ctx, "libpairipcore restore failed: " + t);
         }

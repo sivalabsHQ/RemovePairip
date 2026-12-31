@@ -81,11 +81,21 @@ public final class PairipJniDump {
                 "/storage/emulated/0/Android/data/" + pkg + "/files/dictionary",
                 "/sdcard/Android/data/" + pkg + "/files/dictionary"
         };
+        long sinceSec = sinceMs > 0 ? sinceMs / 1000L : 0L;
         for (String d : dirs) {
             String ls = RootShell.sh("ls -t " + d + " 2>/dev/null | head -3");
             for (String name : ls.split("\n")) {
                 name = name.trim();
                 if (name.isEmpty() || !name.endsWith(".json")) continue;
+                // a dump written before this launch belongs to another app / an earlier run
+                if (sinceSec > 0) {
+                    String mt = RootShell.sh("stat -c %Y '" + d + "/" + name + "' 2>/dev/null");
+                    try {
+                        long t = Long.parseLong(mt.trim());
+                        if (t < sinceSec) continue;
+                    } catch (Throwable ignored) {
+                    }
+                }
                 String content = RootShell.sh("cat '" + d + "/" + name + "'");
                 if (content != null && content.contains("\"type\"")) {
                     return new String[]{d + "/" + name, content};

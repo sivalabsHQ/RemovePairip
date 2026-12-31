@@ -44,6 +44,25 @@ public final class DumpLibBundle {
         }
     }
 
+    /**
+     * the base apk of a bundle: base.apk, then base-*.apk (bundletool base-master.apk), then the
+     * largest apk that is not a config split (a split is never the base).
+     */
+    private static File pickBase(List<File> apks) {
+        if (apks == null || apks.isEmpty()) return null;
+        for (File f : apks) if (f.getName().equals("base.apk")) return f;
+        for (File f : apks) {
+            String n = f.getName();
+            if (n.startsWith("base") && !n.contains("config.")) return f;
+        }
+        File best = null;
+        for (File f : apks) {
+            if (f.getName().contains("config.")) continue;
+            if (best == null || f.length() > best.length()) best = f;
+        }
+        return best;
+    }
+
     private static void deleteTree(File f) {
         if (f == null || !f.exists()) return;
         if (f.isDirectory()) {
@@ -63,8 +82,7 @@ public final class DumpLibBundle {
             File parts = new File(ctx.getCacheDir(), "inject_parts");
             deleteTree(parts);
             parts.mkdirs();
-            File baseSrc = null;
-            List<File> splitSrcs = new ArrayList<>();
+            List<File> all = new ArrayList<>();
             try (ZipFile z = new ZipFile(bundle)) {
                 Enumeration<? extends ZipEntry> en = z.entries();
                 while (en.hasMoreElements()) {
@@ -72,17 +90,22 @@ public final class DumpLibBundle {
                     String n = e.getName();
                     if (!n.endsWith(".apk")) continue;
                     File f = new File(parts, new File(n).getName());
-                    copy(z.getInputStream(e), f);
-                    if (baseSrc == null && (n.equals("base.apk") || !n.contains("config."))) {
-                        baseSrc = f;
-                    } else {
-                        splitSrcs.add(f);
+                    try (InputStream in = z.getInputStream(e)) {
+                        copy(in, f);
                     }
+                    all.add(f);
                 }
             } catch (Throwable ignored) {
                 // a single .apk is not a zip of apks - it is the base itself
             }
-            if (baseSrc == null) baseSrc = bundle;
+            File baseSrc = pickBase(all);
+            if (baseSrc == null) {
+                // no .apk inside: the picked file itself is the apk
+                baseSrc = bundle;
+                all.clear();
+            }
+            List<File> splitSrcs = new ArrayList<>();
+            for (File f : all) if (f != baseSrc) splitSrcs.add(f);
             return fromParts(ctx, baseSrc, splitSrcs, outDir, pkg);
         } catch (Throwable t) {
             AppLog.log(ctx, "dumplib bundle failed: " + t);
@@ -100,20 +123,19 @@ public final class DumpLibBundle {
             File parts = new File(ctx.getCacheDir(), "inject_parts");
             deleteTree(parts);
             parts.mkdirs();
-            File baseSrc = null;
-            List<File> splitSrcs = new ArrayList<>();
+            List<File> all = new ArrayList<>();
             for (File src : apks) {
                 if (src == null || !src.isFile()) continue;
-                String n = src.getName();
-                File f = new File(parts, n);
-                copy(new FileInputStream(src), f);
-                if (baseSrc == null && (n.startsWith("base") || !n.contains("config."))) {
-                    baseSrc = f;
-                } else {
-                    splitSrcs.add(f);
+                File f = new File(parts, src.getName());
+                try (InputStream in = new FileInputStream(src)) {
+                    copy(in, f);
                 }
+                all.add(f);
             }
+            File baseSrc = pickBase(all);
             if (baseSrc == null) return null;
+            List<File> splitSrcs = new ArrayList<>();
+            for (File f : all) if (f != baseSrc) splitSrcs.add(f);
             AppLog.log(ctx, "dumplib: using the installed app (" + (1 + splitSrcs.size()) + " apk(s))");
             return fromParts(ctx, baseSrc, splitSrcs, outDir, pkg);
         } catch (Throwable t) {

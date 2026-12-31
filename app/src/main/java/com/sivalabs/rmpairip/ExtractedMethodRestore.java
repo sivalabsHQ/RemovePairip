@@ -117,6 +117,40 @@ public final class ExtractedMethodRestore {
         }
     }
 
+    /** true when any other class of the dex still references this type. */
+    private static boolean referencedOutside(String type,
+            org.jf.dexlib2.dexbacked.DexBackedDexFile dex) {
+        try {
+            for (ClassDef c : dex.getClasses()) {
+                if (c.getType().equals(type)) continue;
+                if (type.equals(c.getSuperclass())) return true;
+                for (String i : c.getInterfaces()) if (type.equals(i)) return true;
+                for (Field f : c.getFields()) if (type.equals(f.getType())) return true;
+                for (Method m : c.getMethods()) {
+                    if (type.equals(m.getReturnType())) return true;
+                    for (CharSequence p : m.getParameterTypes()) {
+                        if (type.equals(p.toString())) return true;
+                    }
+                    if (m.getImplementation() == null) continue;
+                    for (Instruction ins : m.getImplementation().getInstructions()) {
+                        if (!(ins instanceof ReferenceInstruction)) continue;
+                        Reference r = ((ReferenceInstruction) ins).getReference();
+                        if (r instanceof org.jf.dexlib2.iface.reference.TypeReference
+                                && type.equals(((org.jf.dexlib2.iface.reference.TypeReference) r)
+                                .getType())) return true;
+                        if (r instanceof MethodReference
+                                && type.equals(((MethodReference) r).getDefiningClass())) return true;
+                        if (r instanceof org.jf.dexlib2.iface.reference.FieldReference
+                                && type.equals(((org.jf.dexlib2.iface.reference.FieldReference) r)
+                                .getDefiningClass())) return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
     public static int restore(Context ctx, File apk) {
         try {
             Map<String, byte[]> dexes = new LinkedHashMap<>();
@@ -127,7 +161,7 @@ public final class ExtractedMethodRestore {
                     ZipEntry e = en.nextElement();
                     String n = e.getName();
                     if (n.startsWith("classes") && n.endsWith(".dex")) {
-                        dexes.put(n, readAll(z.getInputStream(e)));
+                        dexes.put(n, ApkFiles.readEntry(z, e));
                         stored.put(n, e.getMethod() == ZipEntry.STORED);
                     }
                 }
@@ -165,8 +199,10 @@ public final class ExtractedMethodRestore {
                     // move each static helper method back into the stub of the main class
                     ClassDef curMain = main;
                     boolean used = false;
+                    int helperMethods = 0, movedMethods = 0;
                     for (Method hm : cd.getDirectMethods()) {
                         if (hm.getImplementation() == null) continue;
+                        helperMethods++;
                         for (Method mm : curMain.getDirectMethods()) {
                             if (!sig(mm).equals(sig(hm))) continue;
                             if (!hasReflectInvoke(mm)) continue;
@@ -176,6 +212,7 @@ public final class ExtractedMethodRestore {
                                     hm.getImplementation());
                             curMain = new SwappedClass(curMain, mm, replaced);
                             restored++;
+                            movedMethods++;
                             used = true;
                             break;
                         }
@@ -183,10 +220,11 @@ public final class ExtractedMethodRestore {
                     if (used) {
                         byType.put(mainType, curMain);
                         changed = true;
-                        // the helper class is dropped (its body now lives in the main class)
-                    } else {
-                        outClasses.add(cd);
                     }
+                    // drop the helper only when every method moved and nothing else uses it
+                    boolean drop = used && helperMethods > 0 && movedMethods == helperMethods
+                            && !referencedOutside(t, dex);
+                    if (!drop) outClasses.add(cd);
                     // replace the main class in the output list (keep order)
                     for (int i = 0; i < outClasses.size(); i++) {
                         if (outClasses.get(i).getType().equals(mainType)) {
@@ -221,18 +259,13 @@ public final class ExtractedMethodRestore {
                 while (en.hasMoreElements()) {
                     ZipEntry e = en.nextElement();
                     String n = e.getName();
-                    byte[] data = dexes.containsKey(n) ? dexes.get(n) : readAll(z.getInputStream(e));
+                    byte[] data = dexes.containsKey(n) ? dexes.get(n) : ApkFiles.readEntry(z, e);
                     boolean store = dexes.containsKey(n) ? stored.get(n) : e.getMethod() == ZipEntry.STORED;
                     zw.add(n, data, store);
                 }
                 zw.finish();
             }
-            try (InputStream is = new FileInputStream(tmpApk);
-                 OutputStream os = new FileOutputStream(apk)) {
-                byte[] buf = new byte[65536];
-                int r;
-                while ((r = is.read(buf)) > 0) os.write(buf, 0, r);
-            }
+            ApkFiles.replaceCopy(tmpApk, apk);
             tmpApk.delete();
             AppLog.log(ctx, "extracted methods restored: " + restored);
             return restored;

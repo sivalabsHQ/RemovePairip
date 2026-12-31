@@ -150,7 +150,7 @@ public final class LicenseCheckStub {
                     ZipEntry e = en.nextElement();
                     String n = e.getName();
                     if (n.startsWith("classes") && n.endsWith(".dex")) {
-                        dexes.put(n, readAll(z.getInputStream(e)));
+                        dexes.put(n, ApkFiles.readEntry(z, e));
                         stored.put(n, e.getMethod() == ZipEntry.STORED);
                     }
                 }
@@ -190,18 +190,13 @@ public final class LicenseCheckStub {
                 while (en.hasMoreElements()) {
                     ZipEntry e = en.nextElement();
                     String n = e.getName();
-                    byte[] data = dexes.containsKey(n) ? dexes.get(n) : readAll(z.getInputStream(e));
+                    byte[] data = dexes.containsKey(n) ? dexes.get(n) : ApkFiles.readEntry(z, e);
                     boolean store = dexes.containsKey(n) ? stored.get(n) : e.getMethod() == ZipEntry.STORED;
                     zw.add(n, data, store);
                 }
                 zw.finish();
             }
-            try (InputStream is = new FileInputStream(tmpApk);
-                 OutputStream os = new FileOutputStream(apk)) {
-                byte[] buf = new byte[65536];
-                int r;
-                while ((r = is.read(buf)) > 0) os.write(buf, 0, r);
-            }
+            ApkFiles.replaceCopy(tmpApk, apk);
             tmpApk.delete();
             AppLog.log(ctx, "license check stubbed: " + total + " method(s)");
             return total;

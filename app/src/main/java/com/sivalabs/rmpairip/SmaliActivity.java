@@ -423,7 +423,14 @@ public class SmaliActivity extends Activity {
                     if (ri.activityInfo == null || ri.activityInfo.applicationInfo == null) continue;
                     android.content.pm.ApplicationInfo ai = ri.activityInfo.applicationInfo;
                     if (ai.packageName == null || !seen.add(ai.packageName)) continue;
-                    labels.add(String.valueOf(pm.getApplicationLabel(ai)));
+                    String label = ai.packageName;
+                    try {
+                        CharSequence l = pm.getApplicationLabel(ai);
+                        if (l != null) label = l.toString();
+                    } catch (Throwable ignored) {
+                        // the app was uninstalled between the query and the loop
+                    }
+                    labels.add(label);
                     pkgs.add(ai.packageName);
                     paths.add(ai.sourceDir);
                     android.graphics.drawable.Drawable d = null;
@@ -513,8 +520,22 @@ public class SmaliActivity extends Activity {
                 }
                 final List<File> files = new ArrayList<>();
                 files.add(out);
+                // the real file name (not the cache file) for the report header
+                String display = out.getName();
+                try (android.database.Cursor cur = getContentResolver()
+                        .query(uri, null, null, null, null)) {
+                    if (cur != null && cur.moveToFirst()) {
+                        int idx = cur.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                        if (idx >= 0) {
+                            String dn = cur.getString(idx);
+                            if (dn != null && !dn.isEmpty()) display = dn;
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+                final String label = display;
                 // analyze() touches views -> must run on the main thread
-                mainHandler.post(() -> analyze(files, out.getName(), ""));
+                mainHandler.post(() -> analyze(files, label, ""));
             } catch (Throwable t) {
                 mainHandler.post(() -> Toast.makeText(this, "Read failed: " + t, Toast.LENGTH_LONG).show());
             }

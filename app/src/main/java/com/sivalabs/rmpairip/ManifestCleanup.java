@@ -33,9 +33,10 @@ public final class ManifestCleanup {
         try (ZipFile z = new ZipFile(apk)) {
             ZipEntry e = z.getEntry("AndroidManifest.xml");
             if (e == null) return false;
-            byte[] b = readAll(z.getInputStream(e));
-            String s = new String(b, "ISO-8859-1");
-            return s.contains("com.pairip.licensecheck");
+            byte[] b = ApkFiles.readEntry(z, e);
+            if (new String(b, "ISO-8859-1").contains("com.pairip.licensecheck")) return true;
+            // AXML string pools are UTF-8 or UTF-16LE
+            return new String(b, "UTF-16LE").contains("com.pairip.licensecheck");
         } catch (Throwable t) {
             return false;
         }
@@ -57,11 +58,22 @@ public final class ManifestCleanup {
             com.reandroid.apk.ApkBundle bundle = new com.reandroid.apk.ApkBundle();
             bundle.loadApkDirectory(dir);
             com.reandroid.apk.ApkModule module = bundle.mergeModules();
-            if (module == null) return false;
+            if (module == null) {
+                deleteTree(dir);
+                return false;
+            }
             com.reandroid.arsc.chunk.xml.AndroidManifestBlock manifest = module.getAndroidManifest();
-            if (manifest == null) return false;
+            if (manifest == null) {
+                closeQuietly(module);
+                deleteTree(dir);
+                return false;
+            }
             com.reandroid.arsc.chunk.xml.ResXmlElement app = manifest.getApplicationElement();
-            if (app == null) return false;
+            if (app == null) {
+                closeQuietly(module);
+                deleteTree(dir);
+                return false;
+            }
             boolean removed = app.removeElementsIf(el -> {
                 String n = com.reandroid.arsc.chunk.xml.AndroidManifestBlock.getAndroidNameValue(el);
                 return n != null && n.contains("com.pairip.licensecheck");
@@ -80,12 +92,7 @@ public final class ManifestCleanup {
             } catch (Throwable ignored) {
             }
             if (out.exists() && out.length() > 0) {
-                try (InputStream is = new FileInputStream(out);
-                     OutputStream os = new FileOutputStream(apk)) {
-                    byte[] buf = new byte[65536];
-                    int r;
-                    while ((r = is.read(buf)) > 0) os.write(buf, 0, r);
-                }
+                ApkFiles.replaceCopy(out, apk);
                 AppLog.log(ctx, "manifest cleanup: removed com.pairip.licensecheck components");
                 deleteTree(dir);
                 return true;
@@ -103,7 +110,7 @@ public final class ManifestCleanup {
             for (String n : DexScan.dexNames(z)) {
                 ZipEntry e = z.getEntry(n);
                 if (e == null) continue;
-                byte[] b = readAll(z.getInputStream(e));
+                byte[] b = ApkFiles.readEntry(z, e);
                 org.jf.dexlib2.dexbacked.DexBackedDexFile dex =
                         new org.jf.dexlib2.dexbacked.DexBackedDexFile(
                                 org.jf.dexlib2.Opcodes.forApi(24), b);
@@ -140,9 +147,16 @@ public final class ManifestCleanup {
             com.reandroid.apk.ApkBundle bundle = new com.reandroid.apk.ApkBundle();
             bundle.loadApkDirectory(dir);
             com.reandroid.apk.ApkModule module = bundle.mergeModules();
-            if (module == null) return false;
+            if (module == null) {
+                deleteTree(dir);
+                return false;
+            }
             com.reandroid.arsc.chunk.xml.AndroidManifestBlock manifest = module.getAndroidManifest();
-            if (manifest == null) return false;
+            if (manifest == null) {
+                closeQuietly(module);
+                deleteTree(dir);
+                return false;
+            }
             boolean changed = false;
             String cur = manifest.getApplicationClassName();
             if (cur != null && cur.startsWith("com.pairip.")) {
@@ -193,12 +207,7 @@ public final class ManifestCleanup {
             } catch (Throwable ignored) {
             }
             if (out.exists() && out.length() > 0) {
-                try (InputStream is = new FileInputStream(out);
-                     OutputStream os = new FileOutputStream(apk)) {
-                    byte[] buf = new byte[65536];
-                    int r;
-                    while ((r = is.read(buf)) > 0) os.write(buf, 0, r);
-                }
+                ApkFiles.replaceCopy(out, apk);
                 deleteTree(dir);
                 return true;
             }
@@ -231,7 +240,7 @@ public final class ManifestCleanup {
                         changed = true;
                         continue;
                     }
-                    byte[] data = readAll(z.getInputStream(e));
+                    byte[] data = ApkFiles.readEntry(z, e);
                     zw.add(e.getName(), data, e.getMethod() == ZipEntry.STORED);
                 }
                 zw.finish();
@@ -240,12 +249,7 @@ public final class ManifestCleanup {
                 tmp.delete();
                 return false;
             }
-            try (InputStream is = new FileInputStream(tmp);
-                 OutputStream os = new FileOutputStream(apk)) {
-                byte[] buf = new byte[65536];
-                int r;
-                while ((r = is.read(buf)) > 0) os.write(buf, 0, r);
-            }
+            ApkFiles.replaceCopy(tmp, apk);
             tmp.delete();
             AppLog.log(ctx, "pairip resource cleanup: removed res/xml/splits0.xml");
             return true;
@@ -260,7 +264,7 @@ public final class ManifestCleanup {
         try (ZipFile z = new ZipFile(apk)) {
             ZipEntry e = z.getEntry("AndroidManifest.xml");
             if (e == null) return false;
-            byte[] b = readAll(z.getInputStream(e));
+            byte[] b = ApkFiles.readEntry(z, e);
             String s8 = new String(b, "ISO-8859-1");
             if (s8.contains("android.permission.INTERNET")) return true;
             return new String(b, "UTF-16LE").contains("android.permission.INTERNET");
@@ -288,9 +292,16 @@ public final class ManifestCleanup {
             com.reandroid.apk.ApkBundle bundle = new com.reandroid.apk.ApkBundle();
             bundle.loadApkDirectory(dir);
             com.reandroid.apk.ApkModule module = bundle.mergeModules();
-            if (module == null) return false;
+            if (module == null) {
+                deleteTree(dir);
+                return false;
+            }
             com.reandroid.arsc.chunk.xml.AndroidManifestBlock manifest = module.getAndroidManifest();
-            if (manifest == null) return false;
+            if (manifest == null) {
+                closeQuietly(module);
+                deleteTree(dir);
+                return false;
+            }
             manifest.addUsesPermission("android.permission.INTERNET");
             File out = new File(dir, "out.apk");
             module.writeApk(out);
@@ -299,12 +310,7 @@ public final class ManifestCleanup {
             } catch (Throwable ignored) {
             }
             if (out.exists() && out.length() > 0) {
-                try (InputStream is = new FileInputStream(out);
-                     OutputStream os = new FileOutputStream(apk)) {
-                    byte[] buf = new byte[65536];
-                    int r;
-                    while ((r = is.read(buf)) > 0) os.write(buf, 0, r);
-                }
+                ApkFiles.replaceCopy(out, apk);
                 AppLog.log(ctx, "permission fix: added android.permission.INTERNET");
                 deleteTree(dir);
                 return true;
@@ -321,5 +327,12 @@ public final class ManifestCleanup {
         File[] c = f.listFiles();
         if (c != null) for (File x : c) deleteTree(x);
         f.delete();
+    }
+
+    private static void closeQuietly(com.reandroid.apk.ApkModule module) {
+        try {
+            if (module != null) module.close();
+        } catch (Throwable ignored) {
+        }
     }
 }

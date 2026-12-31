@@ -293,10 +293,6 @@ public class ReportsActivity extends Activity {
         });
     }
 
-    private void showResultDialogUi(final File file, final int vmRunnerLeft) {
-        showResultDialogUi(file, vmRunnerLeft, false);
-    }
-
     private void showResultDialogUi(final File file, final int vmRunnerLeft, final boolean signed) {
         mainHandler.post(() -> {
             View v = LayoutInflater.from(this).inflate(R.layout.dialog_result, null);
@@ -410,15 +406,18 @@ public class ReportsActivity extends Activity {
     /** The patched APK for this package, if a patch was already done. */
     private File findPatchedFile(String pkg) {
         File[] roots = {DUMP_ROOT, LEGACY_ROOT};
+        File best = null;
         for (File root : roots) {
             File dir = new File(root, pkg);
             File[] files = dir.listFiles();
             if (files == null) continue;
             for (File f : files) {
-                if (f.getName().endsWith("_patched.apk")) return f;
+                String n = f.getName();
+                if (!n.endsWith("_patched.apk") && !n.endsWith("_patched_signed.apk")) continue;
+                if (best == null || f.lastModified() > best.lastModified()) best = f;
             }
         }
-        return null;
+        return best;
     }
 
     private void patch(DumpItem item) {
@@ -506,7 +505,10 @@ public class ReportsActivity extends Activity {
                             }
                         });
             } catch (Throwable t) {
-                mainHandler.post(() -> Toast.makeText(this, "Patch failed: " + t, Toast.LENGTH_LONG).show());
+                mainHandler.post(() -> {
+                    hideLoading();
+                    Toast.makeText(this, "Patch failed: " + t, Toast.LENGTH_LONG).show();
+                });
             }
         });
     }

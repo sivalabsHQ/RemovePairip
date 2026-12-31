@@ -159,6 +159,7 @@ public class RmApp extends BoxApplication {
                 + " page=" + pageSizeKb() + "KB"
                 + " libs: " + libsSummary(this));
         installCrashLogger();
+        RootCheck.warmUp();
         JavaDump.install(this);
         PairipJniDump.load(this);
         ConnectivityFix.install();
@@ -200,7 +201,10 @@ public class RmApp extends BoxApplication {
      */
     private void scheduleDumpResave() {
         try {
-            final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+            // a background looper: saveDumps writes the whole json (never on the UI thread)
+            android.os.HandlerThread ht = new android.os.HandlerThread("dump-resave");
+            ht.start();
+            final android.os.Handler h = new android.os.Handler(ht.getLooper());
             final Runnable r = new Runnable() {
                 int n = 0;
 
@@ -213,7 +217,7 @@ public class RmApp extends BoxApplication {
                         }
                     } catch (Throwable ignored) {
                     }
-                    if (++n < 45) h.postDelayed(this, 2000);
+                    if (++n < 18) h.postDelayed(this, 5000); // every 5 s for 90 s
                 }
             };
             h.postDelayed(r, 2000);

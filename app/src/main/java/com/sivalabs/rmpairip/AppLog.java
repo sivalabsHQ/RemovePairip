@@ -32,9 +32,29 @@ public final class AppLog {
         return new File(c.getFilesDir(), NAME);
     }
 
+    private static final long MAX_BYTES = 2L * 1024 * 1024;
+
+    /** keeps the log bounded: over 2 MB the first half is dropped (the tail is kept). */
+    private static void cap(File f) {
+        try {
+            if (!f.exists() || f.length() <= MAX_BYTES) return;
+            long keep = MAX_BYTES / 2;
+            try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(f, "rw")) {
+                byte[] tail = new byte[(int) keep];
+                raf.seek(f.length() - keep);
+                raf.readFully(tail);
+                raf.setLength(0);
+                raf.seek(0);
+                raf.write(tail);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static synchronized void log(Context c, String msg) {
         try {
             File f = file(c);
+            cap(f);
             String line = new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(new Date())
                     + "  " + msg + "\n";
             try (FileWriter w = new FileWriter(f, true)) {

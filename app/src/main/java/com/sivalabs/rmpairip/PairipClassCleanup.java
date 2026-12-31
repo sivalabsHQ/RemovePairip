@@ -58,15 +58,57 @@ public final class PairipClassCleanup {
         return type != null && (type.startsWith(PAIRIP) || type.startsWith(OBJECT_LOGGER));
     }
 
+    /** annotation types and the type values inside their elements. */
+    private static void addAnnotationRefs(Iterable<? extends org.jf.dexlib2.iface.Annotation> anns,
+                                          Set<String> out) {
+        if (anns == null) return;
+        for (org.jf.dexlib2.iface.Annotation a : anns) {
+            out.add(a.getType());
+            for (org.jf.dexlib2.iface.AnnotationElement el : a.getElements()) {
+                addEncodedValue(el.getValue(), out);
+            }
+        }
+    }
+
+    private static void addEncodedValue(org.jf.dexlib2.iface.value.EncodedValue v, Set<String> out) {
+        if (v instanceof org.jf.dexlib2.iface.value.TypeEncodedValue) {
+            out.add(((org.jf.dexlib2.iface.value.TypeEncodedValue) v).getValue());
+        } else if (v instanceof org.jf.dexlib2.iface.value.ArrayEncodedValue) {
+            for (org.jf.dexlib2.iface.value.EncodedValue e
+                    : ((org.jf.dexlib2.iface.value.ArrayEncodedValue) v).getValue()) {
+                addEncodedValue(e, out);
+            }
+        } else if (v instanceof org.jf.dexlib2.iface.value.AnnotationEncodedValue) {
+            org.jf.dexlib2.iface.value.AnnotationEncodedValue ae =
+                    (org.jf.dexlib2.iface.value.AnnotationEncodedValue) v;
+            out.add(ae.getType());
+            for (org.jf.dexlib2.iface.AnnotationElement el : ae.getElements()) {
+                addEncodedValue(el.getValue(), out);
+            }
+        }
+    }
+
     private static void collectRefs(ClassDef cd, Set<String> out) {
         if (cd.getSuperclass() != null) out.add(cd.getSuperclass());
         for (String i : cd.getInterfaces()) out.add(i);
         for (Field f : cd.getStaticFields()) out.add(f.getType());
         for (Field f : cd.getInstanceFields()) out.add(f.getType());
+        addAnnotationRefs(cd.getAnnotations(), out);
+        for (Field f : cd.getFields()) addAnnotationRefs(f.getAnnotations(), out);
         for (Method m : cd.getMethods()) {
             out.add(m.getReturnType());
             for (CharSequence p : m.getParameterTypes()) out.add(p.toString());
+            addAnnotationRefs(m.getAnnotations(), out);
             if (m.getImplementation() == null) continue;
+            // catch clause types (catch (Lcom/pairip/X;) ) are references too
+            if (m.getImplementation().getTryBlocks() != null) {
+                for (org.jf.dexlib2.iface.TryBlock<? extends org.jf.dexlib2.iface.ExceptionHandler> tb
+                        : m.getImplementation().getTryBlocks()) {
+                    for (org.jf.dexlib2.iface.ExceptionHandler h : tb.getExceptionHandlers()) {
+                        if (h.getExceptionType() != null) out.add(h.getExceptionType());
+                    }
+                }
+            }
             for (Instruction ins : m.getImplementation().getInstructions()) {
                 if (!(ins instanceof ReferenceInstruction)) continue;
                 Reference ref = ((ReferenceInstruction) ins).getReference();
@@ -96,7 +138,7 @@ public final class PairipClassCleanup {
                     ZipEntry e = en.nextElement();
                     String n = e.getName();
                     if (n.startsWith("classes") && n.endsWith(".dex")) {
-                        dexes.put(n, readAll(z.getInputStream(e)));
+                        dexes.put(n, ApkFiles.readEntry(z, e));
                         stored.put(n, e.getMethod() == ZipEntry.STORED);
                     }
                 }
@@ -172,18 +214,13 @@ public final class PairipClassCleanup {
                 while (en.hasMoreElements()) {
                     ZipEntry e = en.nextElement();
                     String n = e.getName();
-                    byte[] data = dexes.containsKey(n) ? dexes.get(n) : readAll(z.getInputStream(e));
+                    byte[] data = dexes.containsKey(n) ? dexes.get(n) : ApkFiles.readEntry(z, e);
                     boolean store = dexes.containsKey(n) ? stored.get(n) : e.getMethod() == ZipEntry.STORED;
                     zw.add(n, data, store);
                 }
                 zw.finish();
             }
-            try (InputStream is = new FileInputStream(tmpApk);
-                 OutputStream os = new FileOutputStream(apk)) {
-                byte[] buf = new byte[65536];
-                int r;
-                while ((r = is.read(buf)) > 0) os.write(buf, 0, r);
-            }
+            ApkFiles.replaceCopy(tmpApk, apk);
             tmpApk.delete();
             AppLog.log(ctx, "pairip classes removed: " + removed + " of " + pairipTypes.size());
             return removed;

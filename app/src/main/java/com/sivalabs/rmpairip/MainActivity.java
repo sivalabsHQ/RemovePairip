@@ -116,7 +116,6 @@ public class MainActivity extends Activity {
     private ProgressBar loadingBar;
     private TextView tvEmpty;
     private TextView tvAppCount;
-    private TextView tvGmsLabel;
     private TextView tvReportsLabel;
     private AppAdapter adapter;
 
@@ -134,7 +133,6 @@ public class MainActivity extends Activity {
         loadingBar = findViewById(R.id.loadingBar);
         tvEmpty = findViewById(R.id.tvEmpty);
         tvAppCount = findViewById(R.id.tvAppCount);
-        tvGmsLabel = null;
         tvReportsLabel = findViewById(R.id.tvReportsLabel);
         ListView listApps = findViewById(R.id.listApps);
 
@@ -231,7 +229,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        updateGmsLabel();
         loadPairipApps();
     }
 
@@ -973,8 +970,7 @@ public class MainActivity extends Activity {
                 GmsCore.uninstallGApps(0);
                 mainHandler.post(() -> {
                     Toast.makeText(this, "GMS Uninstalled", Toast.LENGTH_SHORT).show();
-                    updateGmsLabel();
-                });
+                            });
             } catch (Throwable t) {
                 mainHandler.post(() -> Toast.makeText(this, "GMS uninstall failed: " + t, Toast.LENGTH_LONG).show());
             }
@@ -991,17 +987,11 @@ public class MainActivity extends Activity {
                 mainHandler.post(() -> {
                     Toast.makeText(this, r != null && r.success ? "GMS Installed (Play Store skipped)"
                             : "GMS Install Failed: " + (r != null ? r.msg : "null"), Toast.LENGTH_LONG).show();
-                    updateGmsLabel();
-                });
+                            });
             } catch (Throwable t) {
                 mainHandler.post(() -> Toast.makeText(this, "GMS install failed: " + t, Toast.LENGTH_LONG).show());
             }
         });
-    }
-
-    private void updateGmsLabel() {
-        if (tvGmsLabel == null) return;
-        // GMS button removed from the home screen (the container GMS install fails on Android 16)
     }
 
     private boolean isInstalled(String pkg) {
@@ -1083,8 +1073,7 @@ public class MainActivity extends Activity {
                 if (rows.isEmpty()) {
                     tvEmpty.setText("No PairIP apps found on your phone.");
                 }
-                updateGmsLabel();
-                adapter.notifyDataSetChanged();
+                        adapter.notifyDataSetChanged();
             });
         });
     }
@@ -1120,29 +1109,19 @@ public class MainActivity extends Activity {
     }
 
     /** PairIP app = application class com.pairip.application.Application, or libpairipcore.so in the APK. */
-    private boolean isPairipApp(PackageManager pm, ApplicationInfo ai) {
-        if (PAIRIP_APP_CLASS.equals(ai.className)) return true;
-        try (ZipFile z = new ZipFile(ai.sourceDir)) {
-            java.util.Enumeration<? extends java.util.zip.ZipEntry> en = z.entries();
-            while (en.hasMoreElements()) {
-                String n = en.nextElement().getName();
-                if (n.endsWith("libpairipcore.so")) return true;
-            }
-        } catch (Exception ignored) {
-        }
-        return false;
-    }
-
     private File findPatchedApk(String pkg) {
+        File best = null;
         for (File root : new File[]{DUMP_ROOT, LEGACY_ROOT}) {
             File dir = new File(root, pkg);
             File[] files = dir.listFiles();
             if (files == null) continue;
             for (File f : files) {
-                if (f.getName().endsWith("_patched.apk")) return f;
+                String n = f.getName();
+                if (!n.endsWith("_patched.apk") && !n.endsWith("_patched_signed.apk")) continue;
+                if (best == null || f.lastModified() > best.lastModified()) best = f;
             }
         }
-        return null;
+        return best;
     }
 
     private File findDumpDir(String pkg) {
@@ -1334,22 +1313,28 @@ public class MainActivity extends Activity {
             }
             log("fresh install: old log cleared");
             final File root = new File(android.os.Environment.getExternalStorageDirectory(), "sivalabs");
-            if (!root.exists()) return;
-            final int n = countFiles(root);
-            if (n == 0) return;
-            log("fresh install: old sivalabs folder has " + n + " file(s)");
-            new android.app.AlertDialog.Builder(this)
-                    .setTitle("Old data found")
-                    .setMessage(root.getAbsolutePath() + "\n\n" + n + " old file(s) from a previous"
-                            + " install (dumps + patched APKs).\n\nDelete them?")
-                    .setPositiveButton("Delete", (d, w) -> bg(() -> {
-                        deleteTree(root);
-                        log("fresh install cleanup: deleted " + root);
-                        mainHandler.post(() -> Toast.makeText(this,
-                                "Old sivalabs folder cleaned", Toast.LENGTH_SHORT).show());
-                    }))
-                    .setNegativeButton("Keep", null)
-                    .show();
+            // countFiles walks the whole folder - keep it off the UI thread
+            bg(() -> {
+                try {
+                    if (!root.exists()) return;
+                    final int n = countFiles(root);
+                    if (n == 0) return;
+                    log("fresh install: old sivalabs folder has " + n + " file(s)");
+                    mainHandler.post(() -> new android.app.AlertDialog.Builder(this)
+                            .setTitle("Old data found")
+                            .setMessage(root.getAbsolutePath() + "\n\n" + n + " old file(s) from a"
+                                    + " previous install (dumps + patched APKs).\n\nDelete them?")
+                            .setPositiveButton("Delete", (d, w) -> bg(() -> {
+                                deleteTree(root);
+                                log("fresh install cleanup: deleted " + root);
+                                mainHandler.post(() -> Toast.makeText(this,
+                                        "Old sivalabs folder cleaned", Toast.LENGTH_SHORT).show());
+                            }))
+                            .setNegativeButton("Keep", null)
+                            .show());
+                } catch (Throwable ignored) {
+                }
+            });
         } catch (Throwable ignored) {
         }
     }
@@ -1429,8 +1414,9 @@ public class MainActivity extends Activity {
             getSharedPreferences(RESUME_PREFS, MODE_PRIVATE).edit().remove("pkg").apply();
             return;
         }
+        // a fresh auto dump starts the restart counter from 0 (it is per package, not global)
         getSharedPreferences(RESUME_PREFS, MODE_PRIVATE).edit()
-                .putString("pkg", pkg).apply();
+                .putString("pkg", pkg).putInt("tries", 0).apply();
         final int rounds = 5;
         int last = -1;
         for (int round = 1; round <= rounds; round++) {
@@ -1784,11 +1770,25 @@ public class MainActivity extends Activity {
                     : row.kind == 1 ? row.packageName + "\nLicenseCheck only" : row.packageName);
             vh.imgAppIcon.setImageDrawable(row.icon); // null clears a recycled row's icon
 
-            if (row.vInstalled) {
+            if (!row.installed) {
+                // dump-only row: the app is not on the phone, so installPackageAsUser(pkg)
+                // can never work - install the patched apk instead (or hide the action)
+                final File patched = findPatchedApk(row.packageName);
+                if (patched != null) {
+                    vh.tvAction.setVisibility(View.VISIBLE);
+                    vh.tvAction.setText(R.string.install);
+                    vh.tvAction.setTextColor(Theme.color(MainActivity.this, R.attr.cGreen));
+                    vh.tvAction.setOnClickListener(v -> installOnPhone(Uri.fromFile(patched)));
+                } else {
+                    vh.tvAction.setVisibility(View.GONE);
+                }
+            } else if (row.vInstalled) {
+                vh.tvAction.setVisibility(View.VISIBLE);
                 vh.tvAction.setText(R.string.remove);
                 vh.tvAction.setTextColor(Theme.color(MainActivity.this, R.attr.cRed));
                 vh.tvAction.setOnClickListener(v -> uninstallVirtual(row));
             } else {
+                vh.tvAction.setVisibility(View.VISIBLE);
                 vh.tvAction.setText(R.string.install);
                 vh.tvAction.setTextColor(Theme.color(MainActivity.this, R.attr.cGreen));
                 vh.tvAction.setOnClickListener(v -> installVirtual(row));

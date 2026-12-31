@@ -15,14 +15,20 @@ public final class RootShell {
         try {
             p = new ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start();
             final Process fp = p;
-            final StringBuilder sb = new StringBuilder();
+            final java.util.concurrent.atomic.AtomicReference<String> out =
+                    new java.util.concurrent.atomic.AtomicReference<>("");
+            final java.util.concurrent.CountDownLatch done =
+                    new java.util.concurrent.CountDownLatch(1);
             Thread reader = new Thread(() -> {
+                StringBuilder sb = new StringBuilder();
                 try (BufferedReader r = new BufferedReader(
                         new InputStreamReader(fp.getInputStream()))) {
                     String line;
                     while ((line = r.readLine()) != null) sb.append(line).append('\n');
                 } catch (Throwable ignored) {
                 }
+                out.set(sb.toString());
+                done.countDown();
             });
             reader.setDaemon(true);
             reader.start();
@@ -31,8 +37,9 @@ public final class RootShell {
                 p.destroy();
                 return "timeout: " + cmd;
             }
-            reader.join(2000);
-            return sb.toString().trim();
+            // wait for the reader to publish the whole output (no torn StringBuilder read)
+            done.await(2, java.util.concurrent.TimeUnit.SECONDS);
+            return out.get().trim();
         } catch (Throwable t) {
             if (p != null) p.destroy();
             return "error: " + t;

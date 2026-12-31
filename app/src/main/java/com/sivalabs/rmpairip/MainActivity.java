@@ -51,7 +51,6 @@ import top.niunaijun.blackbox.entity.pm.InstallResult;
 public class MainActivity extends Activity {
 
     static final String PAIRIP_APP_CLASS = "com.pairip.application.Application";
-    static final String GMS_PACKAGE = "com.google.android.gms";
     private static final int REQ_FILE = 5001;
     private static final int REQ_MERGE = 5002;
     private static final int REQ_DUMPLIB = 5003;
@@ -71,10 +70,6 @@ public class MainActivity extends Activity {
         final boolean hasPatch;
         final boolean pairip;
         final int kind; // 1 = LicenseCheck only, 2 = PairIP VM (dumpable)
-
-        AppRow(String appName, String packageName, Drawable icon, boolean installed, boolean vInstalled, boolean hasPatch) {
-            this(appName, packageName, icon, installed, vInstalled, hasPatch, false);
-        }
 
         AppRow(String appName, String packageName, Drawable icon, boolean installed, boolean vInstalled,
                boolean hasPatch, boolean pairip) {
@@ -113,7 +108,6 @@ public class MainActivity extends Activity {
     private ProgressBar loadingBar;
     private TextView tvEmpty;
     private TextView tvAppCount;
-    private TextView tvReportsLabel;
     private AppAdapter adapter;
 
     @Override
@@ -130,7 +124,6 @@ public class MainActivity extends Activity {
         loadingBar = findViewById(R.id.loadingBar);
         tvEmpty = findViewById(R.id.tvEmpty);
         tvAppCount = findViewById(R.id.tvAppCount);
-        tvReportsLabel = findViewById(R.id.tvReportsLabel);
         ListView listApps = findViewById(R.id.listApps);
 
         adapter = new AppAdapter();
@@ -688,7 +681,17 @@ public class MainActivity extends Activity {
                 for (File f : apks) totalBytes += f.length();
                 params.setSize(totalBytes);
                 int id = installer.createSession(params);
-                PackageInstaller.Session session = installer.openSession(id);
+                PackageInstaller.Session session = null;
+                try {
+                    session = installer.openSession(id);
+                } catch (Throwable t) {
+                    // a session id that is never opened must be abandoned (session limit)
+                    try {
+                        installer.abandonSession(id);
+                    } catch (Throwable ignored) {
+                    }
+                    throw t;
+                }
                 try {
                     int n = 0;
                     for (File f : apks) {
@@ -954,37 +957,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void uninstallGms() {
-        Toast.makeText(this, "Uninstalling GMS...", Toast.LENGTH_SHORT).show();
-        bg(() -> {
-            try {
-                GmsCore.uninstallGApps(0);
-                mainHandler.post(() -> {
-                    Toast.makeText(this, "GMS Uninstalled", Toast.LENGTH_SHORT).show();
-                            });
-            } catch (Throwable t) {
-                mainHandler.post(() -> Toast.makeText(this, "GMS uninstall failed: " + t, Toast.LENGTH_LONG).show());
-            }
-        });
-    }
-
-    private void installGms() {
-        Toast.makeText(this, "Installing GMS...", Toast.LENGTH_SHORT).show();
-        bg(() -> {
-            try {
-                // install only Google Play Services (GOOGLE_SERVICE); the Play Store app (GOOGLE_APP)
-                // crashes in the container with its own ClassCastException, so it is left out
-                InstallResult r = GmsCore.installPackages(GmsCore.GOOGLE_SERVICE, 0);
-                mainHandler.post(() -> {
-                    Toast.makeText(this, r != null && r.success ? "GMS Installed (Play Store skipped)"
-                            : "GMS Install Failed: " + (r != null ? r.msg : "null"), Toast.LENGTH_LONG).show();
-                            });
-            } catch (Throwable t) {
-                mainHandler.post(() -> Toast.makeText(this, "GMS install failed: " + t, Toast.LENGTH_LONG).show());
-            }
-        });
-    }
-
     private boolean isInstalled(String pkg) {
         try {
             getPackageManager().getApplicationInfo(pkg, 0);
@@ -1190,13 +1162,14 @@ public class MainActivity extends Activity {
                         entries = Math.max(dumpEntries(pkg), PairipJniDump.collect(this, pkg));
                     }
                     final int entries2 = entries;
+                    final boolean rootedNow = RootCheck.isRootedBlocking();
                     log("32-bit java dump: entries=" + entries2);
                     mainHandler.post(() -> {
                         hideLoading();
                         if (entries2 > 0) {
                             Toast.makeText(this, "Dump ready · entries " + entries2
                                     + " - patch pannalaam", Toast.LENGTH_LONG).show();
-                        } else if (RootCheck.isRooted() && findRow(pkg) != null) {
+                        } else if (rootedNow && findRow(pkg) != null) {
                             // rooted 32-bit phone: no popup, use the Dump lib path directly
                             log("32-bit: container dump empty - rooted, switching to Dump lib");
                             startDumpLibFlow(findRow(pkg));
@@ -1275,7 +1248,7 @@ public class MainActivity extends Activity {
     /** root checker: shows "Root: rooted / not rooted" under the title. */
     private void refreshRootStatus() {
         bg(() -> {
-            final boolean rooted = RootCheck.isRooted();
+            final boolean rooted = RootCheck.isRootedBlocking();
             AppLog.log(MainActivity.this, "root check: " + (rooted ? "rooted" : "not rooted"));
             mainHandler.post(() -> {
                 TextView tv = findViewById(R.id.tvRootStatus);
@@ -1305,19 +1278,20 @@ public class MainActivity extends Activity {
                 return;
             }
             sp.edit().putBoolean("install_seen", true).apply();
-            // a fresh install starts with a clean log: drop both log copies
-            try {
-                AppLog.clear(this);
-            } catch (Throwable ignored) {
-            }
             final File root = new File(android.os.Environment.getExternalStorageDirectory(), "sivalabs");
             final File mt2 = new File(android.os.Environment.getExternalStorageDirectory(), "MT2/dictionary");
             final File legacy = new File(android.os.Environment.getExternalStorageDirectory(), "Pairip");
             // countFiles walks whole folders - keep it off the UI thread
             bg(() -> {
                 try {
+                    // clear the old log right before counting (the app's own log file is not
+                    // "old data" - it must not make the count non-zero on a clean install)
+                    try {
+                        AppLog.clear(this);
+                    } catch (Throwable ignored) {
+                    }
                     clearCacheDirs();
-                    final int n = countFiles(root) + countFiles(mt2) + countFiles(legacy);
+                    final int n = countFiles(root, true) + countFiles(mt2) + countFiles(legacy);
                     log("fresh install: old files = " + n + " (sivalabs, MT2/dictionary, Pairip)");
                     if (n == 0) return;
                     mainHandler.post(() -> new android.app.AlertDialog.Builder(this)
@@ -1329,6 +1303,7 @@ public class MainActivity extends Activity {
                                 deleteTree(root);
                                 deleteTree(mt2);
                                 deleteTree(legacy);
+                                ensureDumpRoot(); // the log folder must exist again
                                 log("fresh install cleanup: deleted sivalabs, MT2/dictionary, Pairip");
                                 mainHandler.post(() -> Toast.makeText(this,
                                         "Old files cleaned", Toast.LENGTH_SHORT).show());
@@ -1353,11 +1328,16 @@ public class MainActivity extends Activity {
 
 
     private static int countFiles(File f) {
+        return countFiles(f, false);
+    }
+
+    /** @param skipOwnLog ignore rmpairip.log (the app writes it itself, it is not old data). */
+    private static int countFiles(File f, boolean skipOwnLog) {
         if (f == null || !f.exists()) return 0;
-        if (f.isFile()) return 1;
+        if (f.isFile()) return (skipOwnLog && "rmpairip.log".equals(f.getName())) ? 0 : 1;
         int n = 0;
         File[] c = f.listFiles();
-        if (c != null) for (File x : c) n += countFiles(x);
+        if (c != null) for (File x : c) n += countFiles(x, skipOwnLog);
         return n;
     }
 
@@ -1370,22 +1350,27 @@ public class MainActivity extends Activity {
             android.content.SharedPreferences sp = getSharedPreferences(RESUME_PREFS, MODE_PRIVATE);
             final String pkg = sp.getString("pkg", null);
             if (pkg == null) return;
-            int tries = sp.getInt("tries", 0);
-            if (tries >= 3) {
+            if (sp.getInt("tries", 0) >= 3) {
                 sp.edit().remove("pkg").putInt("tries", 0).apply();
                 return;
             }
-            sp.edit().putInt("tries", tries + 1).apply();
-            log("resume dump after restart: " + pkg + " (try " + (tries + 1) + ")");
             mainHandler.postDelayed(() -> {
                 showLoading("Dumping", "Resuming after restart...");
                 bg(() -> {
-                    if (dumpEntries(pkg) > 0) {
+                    // count the try only when the runnable actually starts: a recreated activity
+                    // shuts the executor down and would otherwise burn a try for nothing
+                    android.content.SharedPreferences sp2 =
+                            getSharedPreferences(RESUME_PREFS, MODE_PRIVATE);
+                    int t = sp2.getInt("tries", 0) + 1;
+                    sp2.edit().putInt("tries", t).apply();
+                    log("resume dump after restart: " + pkg + " (try " + t + ")");
+                    final int entries = dumpEntries(pkg);
+                    if (entries > 0) {
                         getSharedPreferences(RESUME_PREFS, MODE_PRIVATE).edit()
                                 .remove("pkg").putInt("tries", 0).apply();
                         mainHandler.post(() -> {
                             hideLoading();
-                            Toast.makeText(this, "Dump ready · entries " + dumpEntries(pkg),
+                            Toast.makeText(this, "Dump ready · entries " + entries,
                                     Toast.LENGTH_LONG).show();
                         });
                         return;
@@ -1475,6 +1460,7 @@ public class MainActivity extends Activity {
         final int total = dumpEntries(pkg);
         getSharedPreferences(RESUME_PREFS, MODE_PRIVATE).edit().remove("pkg").apply();
         log("auto dump finished: entries=" + total);
+        final boolean rooted = RootCheck.isRootedBlocking();
         mainHandler.post(() -> {
             updateLoading(100, "Dump finished · entries " + total);
             hideLoading();
@@ -1485,7 +1471,7 @@ public class MainActivity extends Activity {
                 log("32-bit dump unsupported: no dump hook in the armeabi-v7a native lib");
             } else if (total == 0) {
                 // the container run died before the PairIP VM initialised
-                if (RootCheck.isRooted()) {
+                if (rooted) {
                     // root is there - no "root needed" popup: switch to the Dump lib path
                     getSharedPreferences("rootneed", MODE_PRIVATE).edit()
                             .putBoolean(pkg, false).apply();
@@ -1510,7 +1496,7 @@ public class MainActivity extends Activity {
                         .putBoolean(pkg, false).apply();
             }
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
-            if (total == 0 && RmApp.isArm64(this) && !RootCheck.isRooted()) {
+            if (total == 0 && RmApp.isArm64(this) && !rooted) {
                 new android.app.AlertDialog.Builder(this)
                         .setTitle("Root phone needed")
                         .setMessage(pkg + "\n\nThe app's PairIP anti-tamper kills the container"
@@ -1648,7 +1634,7 @@ public class MainActivity extends Activity {
             return;
         }
         log("dumplib inject: " + parts.base + " (" + parts.all.size() + " apk(s))");
-        if (!RootCheck.isRooted()) {
+        if (!RootCheck.isRootedBlocking()) {
             getSharedPreferences("rootneed", MODE_PRIVATE).edit()
                     .putBoolean(pkg, true).apply();
             mainHandler.post(() -> {

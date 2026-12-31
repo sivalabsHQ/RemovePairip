@@ -279,18 +279,19 @@ public class ReportsActivity extends Activity {
             } catch (Throwable ignored) {
             }
             final File s = signed;
-            mainHandler.post(() -> showResultDialogUi(s != null ? s : file, left, s != null));
+            final boolean rooted = RootCheck.isRootedBlocking();
+            mainHandler.post(() -> showResultDialogUi(s != null ? s : file, left, s != null, rooted));
         });
     }
 
-    private void showResultDialogUi(final File file, final int vmRunnerLeft, final boolean signed) {
+    private void showResultDialogUi(final File file, final int vmRunnerLeft, final boolean signed,
+                                    final boolean rooted) {
         mainHandler.post(() -> {
             View v = LayoutInflater.from(this).inflate(R.layout.dialog_result, null);
             TextView tvPath = v.findViewById(R.id.tvResultPath);
             tvPath.setText(file.getAbsolutePath());
             TextView tvNote = v.findViewById(R.id.tvResultNote);
             if (tvNote != null) {
-                final boolean rooted = RootCheck.isRooted();
                 tvNote.setText((signed
                         ? (rooted
                         ? "Signed (v2/v3) - tap Install (root) to install it now"
@@ -310,7 +311,7 @@ public class ReportsActivity extends Activity {
             btnClose.setOnClickListener(x -> dlg.dismiss());
             btnOpen.setOnClickListener(x -> {
                 dlg.dismiss();
-                if (signed && RootCheck.isRooted()) {
+                if (signed && rooted) {
                     Toast.makeText(this, "Installing...", Toast.LENGTH_SHORT).show();
                     bg(() -> {
                         final String r = RootShell.install(file.getAbsolutePath());
@@ -570,6 +571,7 @@ public class ReportsActivity extends Activity {
                     File outDir = new File(DUMP_ROOT, item.packageName);
                     final DumpLibBundle.Parts parts =
                             DumpLibBundle.build(ReportsActivity.this, cached, outDir, item.packageName);
+                    final boolean root = RootCheck.isRootedBlocking();
                     mainHandler.post(() -> {
                         hideLoading();
                         if (parts == null) {
@@ -578,7 +580,6 @@ public class ReportsActivity extends Activity {
                                     : "Inject failed - com.pairip.application.Application"
                                     + " not found in the picked file", Toast.LENGTH_LONG).show();
                         } else {
-                            final boolean root = RootCheck.isRooted();
                             if (!root) {
                                 getSharedPreferences("rootneed", MODE_PRIVATE).edit()
                                         .putBoolean(item.packageName, true).apply();

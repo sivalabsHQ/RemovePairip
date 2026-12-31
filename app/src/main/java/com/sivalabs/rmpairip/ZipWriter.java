@@ -13,17 +13,20 @@ import java.util.zip.Deflater;
 public final class ZipWriter {
 
     /**
-     * entry alignment = the device page size (4096 on most phones, 16384 on an Android 15+
-     * 16 KB-page device - the loader refuses a 4 KB aligned .so there).
+     * entry alignment: at least 16 KB (Android 15+ 16 KB-page devices refuse a 4 KB aligned
+     * .so) - over-alignment is harmless on a 4 KB device and the value fits the uint16 field
+     * of the 0xD935 extra (power of two, max 32768).
      */
     private static final int ALIGN = pageAlign();
 
     private static int pageAlign() {
         try {
             long ps = android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE);
-            return (int) Math.max(4096L, Math.min(65535L, ps));
+            int a = 16384;
+            while (a < ps && a < 32768) a <<= 1;
+            return a;
         } catch (Throwable t) {
-            return 4096;
+            return 16384;
         }
     }
 
@@ -62,7 +65,7 @@ public final class ZipWriter {
                 int sz = pad - 4;
                 extra[2] = (byte) (sz & 0xff);
                 extra[3] = (byte) ((sz >> 8) & 0xff);
-                extra[4] = (byte) (ALIGN & 0xff);      // the alignment value (4096)
+                extra[4] = (byte) (ALIGN & 0xff);      // the alignment value (16384)
                 extra[5] = (byte) ((ALIGN >> 8) & 0xff);
             }
         }
@@ -93,8 +96,8 @@ public final class ZipWriter {
         writeShort(ce, 20);
         writeShort(ce, 0);
         writeShort(ce, method);
-        writeShort(ce, 0);
-        writeShort(ce, 0x21);
+        writeShort(ce, 0);                             // DOS time 00:00:00
+        writeShort(ce, 0x5C21);                        // DOS date 2026-01-01 (same as the local header)
         writeInt(ce, (int) crc.getValue());
         writeInt(ce, comp.length);
         writeInt(ce, data.length);

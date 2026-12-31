@@ -29,6 +29,7 @@ public final class AppLog {
             if (dir.isDirectory() && dir.canWrite()) return new File(dir, NAME);
         } catch (Throwable ignored) {
         }
+        if (c == null) return null; // no context (e.g. ApkFiles helper) - nothing to log to
         return new File(c.getFilesDir(), NAME);
     }
 
@@ -54,6 +55,7 @@ public final class AppLog {
     public static synchronized void log(Context c, String msg) {
         try {
             File f = file(c);
+            if (f == null) return;
             cap(f);
             String line = new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(new Date())
                     + "  " + msg + "\n";
@@ -66,10 +68,24 @@ public final class AppLog {
 
     public static String read(Context c) {
         StringBuilder sb = new StringBuilder();
-        try (BufferedReader r = new BufferedReader(new FileReader(file(c)))) {
-            String line;
-            while ((line = r.readLine()) != null) sb.append(line).append('\n');
+        // both copies: the internal one first (early lines before the folder existed), then the
+        // external one - a mid-session destination change must not hide lines
+        java.util.List<File> files = new java.util.ArrayList<>();
+        try {
+            if (c != null) files.add(new File(c.getFilesDir(), NAME));
         } catch (Throwable ignored) {
+        }
+        try {
+            files.add(new File(new File(Environment.getExternalStorageDirectory(), "sivalabs/pairip"),
+                    NAME));
+        } catch (Throwable ignored) {
+        }
+        for (File f : files) {
+            try (BufferedReader r = new BufferedReader(new FileReader(f))) {
+                String line;
+                while ((line = r.readLine()) != null) sb.append(line).append('\n');
+            } catch (Throwable ignored) {
+            }
         }
         return sb.length() == 0 ? "Log is empty" : sb.toString();
     }

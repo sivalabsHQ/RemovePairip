@@ -53,12 +53,31 @@ public final class RootCheck {
         }
     }
 
-    /** start the su check in the background (call from Application.onCreate). */
+    /**
+     * always evaluates `su` right now (up to the 5 s timeout). Use it only from a background
+     * thread - the UI thread must use {@link #isRooted()} or a hoisted value.
+     */
+    public static boolean isRootedBlocking() {
+        boolean r = check();
+        cached = r;
+        cachedAt = System.currentTimeMillis();
+        return r;
+    }
+
+    private static final java.util.concurrent.atomic.AtomicBoolean IN_FLIGHT =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /** start the su check in the background (call from Application.onCreate, main process only). */
     public static void warmUp() {
         if (cached != null) return;
+        if (!IN_FLIGHT.compareAndSet(false, true)) return; // one probe at a time
         Thread t = new Thread(() -> {
-            cached = check();
-            cachedAt = System.currentTimeMillis();
+            try {
+                cached = check();
+                cachedAt = System.currentTimeMillis();
+            } finally {
+                IN_FLIGHT.set(false);
+            }
         });
         t.setDaemon(true);
         t.start();
@@ -99,7 +118,4 @@ public final class RootCheck {
         return false;
     }
 
-    public static String statusText() {
-        return isRooted() ? "Root: rooted" : "Root: not rooted";
-    }
 }

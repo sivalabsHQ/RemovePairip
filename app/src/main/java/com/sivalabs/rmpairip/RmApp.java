@@ -159,7 +159,11 @@ public class RmApp extends BoxApplication {
                 + " page=" + pageSizeKb() + "KB"
                 + " libs: " + libsSummary(this));
         installCrashLogger();
-        RootCheck.warmUp();
+        // the container starts a proxy process per virtual app - only the main process probes su
+        try {
+            if (getPackageName().equals(currentProcessName())) RootCheck.warmUp();
+        } catch (Throwable ignored) {
+        }
         JavaDump.install(this);
         PairipJniDump.load(this);
         ConnectivityFix.install();
@@ -249,5 +253,16 @@ public class RmApp extends BoxApplication {
         } catch (Throwable t) {
             return 4;
         }
+    }
+
+    /** the name of the current process (null when it cannot be read). */
+    public static String currentProcessName() {
+        try (java.io.BufferedReader r = new java.io.BufferedReader(
+                new java.io.FileReader("/proc/self/cmdline"))) {
+            String line = r.readLine();
+            if (line != null) return line.trim();
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 }

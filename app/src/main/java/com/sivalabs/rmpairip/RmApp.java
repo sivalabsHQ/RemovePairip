@@ -52,17 +52,9 @@ public class RmApp extends BoxApplication {
             for (String a : android.os.Build.SUPPORTED_ABIS) out.add(a);
         } catch (Throwable ignored) {
         }
-        boolean x86 = out.contains("x86_64") || out.contains("x86");
-        if (x86) {
-            out.add("x86_64");
-            out.add("x86");
-            out.add("arm64-v8a");
-            out.add("armeabi-v7a");
-        } else if (out.contains("arm64-v8a")) {
-            out.add("armeabi-v7a");
-        } else {
-            out.add("armeabi-v7a");
-        }
+        // No invented fallbacks: Build.SUPPORTED_ABIS is the device's own list in preference
+        // order. A 64-bit-only phone lists only arm64-v8a (it cannot run armeabi-v7a), and an
+        // x86_64 emulator lists only x86_64 / x86 unless its ARM translation adds the ARM ABIs.
         return new java.util.ArrayList<>(out);
     }
 

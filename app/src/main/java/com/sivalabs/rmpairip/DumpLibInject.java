@@ -228,6 +228,7 @@ public final class DumpLibInject {
                 new org.jf.dexlib2.iface.DexFile() {
                     public java.util.Set<? extends ClassDef> getClasses() { return set; }
                     public Opcodes getOpcodes() { return dex.getOpcodes(); }
+                    public java.util.List<org.jf.dexlib2.extra.DexMarker> getMarkers() { return null; }
                 });
         return true;
     }

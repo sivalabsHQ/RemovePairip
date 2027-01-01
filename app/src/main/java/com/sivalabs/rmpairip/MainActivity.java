@@ -235,6 +235,7 @@ public class MainActivity extends Activity {
     }
 
     private void showLoading(String title, String msg) {
+        AppLog.log(this, "showLoading: " + title);
         if (loadingOverlay == null) return;
         if (loadingTitleView != null) loadingTitleView.setText(title);
         if (loadingMsgView != null) loadingMsgView.setText(msg);
@@ -250,7 +251,14 @@ public class MainActivity extends Activity {
         if (loadingPercentView != null) loadingPercentView.setText(percent + "%");
     }
 
+    /** true while a PairIP dump is running - the loading screen must stay up until it ends. */
+    private volatile boolean dumpBusy = false;
+
     private void hideLoading() {
+        if (dumpBusy) {
+            AppLog.log(this, "hideLoading blocked (dump running)");
+            return; // a dump is running: the overlay stays until it finishes
+        }
         if (loadingOverlay != null) loadingOverlay.setVisibility(View.GONE);
     }
 
@@ -1129,6 +1137,7 @@ public class MainActivity extends Activity {
             startDumpLibFlow(row);
             return;
         }
+        dumpBusy = true;
         showLoading("Dumping " + row.appName, "Launching in container...");
         bg(() -> {
             try {
@@ -1139,6 +1148,7 @@ public class MainActivity extends Activity {
                 boolean ok = BlackBoxCore.get().launchApk(pkg, 0);
                 if (!ok) {
                     mainHandler.post(() -> {
+                        dumpBusy = false;
                         hideLoading();
                         Toast.makeText(this, "Launch failed: " + pkg
                                 + " - the container could not start the app (see Log)", Toast.LENGTH_LONG).show();
@@ -1193,6 +1203,7 @@ public class MainActivity extends Activity {
                     final boolean rootedNow = RootCheck.isRootedBlocking();
                     log("32-bit java dump: entries=" + entries2);
                     mainHandler.post(() -> {
+                        dumpBusy = false;
                         hideLoading();
                         if (entries2 > 0) {
                             Toast.makeText(this, "Dump ready · entries " + entries2
@@ -1210,6 +1221,7 @@ public class MainActivity extends Activity {
                 autoDumpQueue(pkg);
             } catch (Throwable t) {
                 mainHandler.post(() -> {
+                    dumpBusy = false;
                     hideLoading();
                     Toast.makeText(this, "Launch failed: " + t, Toast.LENGTH_LONG).show();
                 });
@@ -1387,6 +1399,7 @@ public class MainActivity extends Activity {
                 return;
             }
             mainHandler.postDelayed(() -> {
+                dumpBusy = true;
                 showLoading("Dumping", "Resuming after restart...");
                 bg(() -> {
                     // count the try only when the runnable actually starts: a recreated activity
@@ -1461,6 +1474,7 @@ public class MainActivity extends Activity {
         int last = -1;
         // keep the full-screen loading screen up for the whole dump (the activity may have been
         // recreated by a container crash, which hides it)
+        dumpBusy = true;
         mainHandler.post(() -> showLoading("Dumping " + pkg,
                 "Waiting for the PairIP VM · round 1/" + rounds));
         for (int round = 1; round <= rounds; round++) {
@@ -1499,6 +1513,7 @@ public class MainActivity extends Activity {
         final boolean rooted = RootCheck.isRootedBlocking();
         mainHandler.post(() -> {
             updateLoading(100, "Dump finished · entries " + total);
+            dumpBusy = false;
             hideLoading();
             String msg = "Auto dump finished · entries " + total;
             if (total == 0 && RmApp.isArm32(this)) {

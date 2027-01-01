@@ -203,7 +203,8 @@ public class MainActivity extends Activity {
         checkFreshInstallCleanup();
         loadPairipApps();
         log("device ABI " + RmApp.appAbi(this) + " (" + RmApp.abiClass(this)
-                + ") - ABI order: " + RmApp.abiOrder());
+                + ") - ABI order: " + RmApp.abiOrder()
+                + " · canonical: " + java.util.Arrays.toString(RmApp.CANONICAL_ABIS));
         if (RmApp.isArm32(this)) {
             log("32-bit ARM device: container uses the armeabi-v7a native lib");
         } else if (RmApp.isX86Device(this)) {

@@ -46,6 +46,12 @@ public class RmApp extends BoxApplication {
      * Build.SUPPORTED_ABIS already gives the device's own preference order; the fallbacks a
      * 64-bit device / emulator can also run are appended.
      */
+    /**
+     * canonical ABI order (used whenever a list has to be sorted): x86_64, x86, arm64-v8a,
+     * armeabi-v7a - emulator ABIs first, then 64-bit ARM, then 32-bit ARM.
+     */
+    public static final String[] CANONICAL_ABIS = {"x86_64", "x86", "arm64-v8a", "armeabi-v7a"};
+
     public static java.util.List<String> abiOrder() {
         java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
         try {

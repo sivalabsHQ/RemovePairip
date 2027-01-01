@@ -46,7 +46,8 @@ public final class DumpLibInject {
 
     private static final String TARGET_CLASS = "Lcom/pairip/application/Application;";
     private static final String LIB_NAME = "PairipDumper";
-    private static final String[] ABIS = {"armeabi-v7a", "arm64-v8a", "x86", "x86_64"};
+    /** kept only for reference: the order used is RmApp.abiOrder() then RmApp.CANONICAL_ABIS. */
+    private static final String[] ABIS = RmApp.CANONICAL_ABIS;
 
     /** last inject failure (null = the PairIP Application class was not found). */
     public static volatile String lastError;
@@ -313,7 +314,12 @@ public final class DumpLibInject {
                         }
                     }
                     List<String> order = new java.util.ArrayList<>();
+                    // device preference first, then the canonical order (x86_64, x86, arm64-v8a,
+                    // armeabi-v7a), then anything else the APK ships (armeabi, riscv64 ...)
                     for (String abi : RmApp.abiOrder()) if (apkAbis.contains(abi)) order.add(abi);
+                    for (String abi : RmApp.CANONICAL_ABIS) {
+                        if (apkAbis.contains(abi) && !order.contains(abi)) order.add(abi);
+                    }
                     for (String abi : apkAbis) if (!order.contains(abi)) order.add(abi);
                     for (String abi : order) {
                         String libName = "lib/" + abi + "/libPairipDumper.so";

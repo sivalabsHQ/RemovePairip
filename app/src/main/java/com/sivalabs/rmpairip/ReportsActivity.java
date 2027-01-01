@@ -307,6 +307,7 @@ public class ReportsActivity extends Activity {
             }
             TextView btnOpen = v.findViewById(R.id.btnResultOpen);
             TextView btnClose = v.findViewById(R.id.btnResultClose);
+            if (isFinishing() || isDestroyed()) return; // the activity died during the patch
             AlertDialog dlg = new AlertDialog.Builder(this).setView(v).create();
             btnClose.setOnClickListener(x -> dlg.dismiss());
             btnOpen.setOnClickListener(x -> {

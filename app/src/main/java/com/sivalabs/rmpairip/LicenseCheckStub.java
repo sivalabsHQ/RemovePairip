@@ -169,8 +169,12 @@ public final class LicenseCheckStub {
                         // Lcom/pairip/SignatureCheck;->verifyIntegrity(Landroid/content/Context;)V
                         boolean sigCheck = "verifyIntegrity".equals(m.getName())
                                 && "V".equals(m.getReturnType())
-                                && (cd.getType().startsWith("Lcom/pairip/")
-                                    || cd.getType().contains("SignatureCheck"));
+                                && m.getParameterTypes().size() == 1
+                                && "Landroid/content/Context;".equals(
+                                        String.valueOf(m.getParameterTypes().get(0)))
+                                && "Lcom/pairip/SignatureCheck;".equals(cd.getType())
+                                && m.getImplementation() != null
+                                && (m.getAccessFlags() & (0x0400 | 0x0100)) == 0; // not abstract/native
                         if (hit(m) || sigCheck) {
                             repl.put(m.getName() + "|" + m.getParameterTypes(), stubVoid(m));
                             total++;

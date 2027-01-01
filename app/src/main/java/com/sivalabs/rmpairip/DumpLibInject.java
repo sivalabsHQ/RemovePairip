@@ -46,8 +46,6 @@ public final class DumpLibInject {
 
     private static final String TARGET_CLASS = "Lcom/pairip/application/Application;";
     private static final String LIB_NAME = "PairipDumper";
-    /** kept only for reference: the order used is RmApp.abiOrder() then RmApp.CANONICAL_ABIS. */
-    private static final String[] ABIS = RmApp.CANONICAL_ABIS;
 
     /** last inject failure (null = the PairIP Application class was not found). */
     public static volatile String lastError;

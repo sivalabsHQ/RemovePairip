@@ -354,8 +354,9 @@ public final class PairipLibFix {
             // rewrite the zip with the extra entry
             File tmp = new File(patched.getParentFile(), patched.getName() + ".tmp");
             List<String> names = new ArrayList<>();
-            try (ZipFile z = new ZipFile(patched)) {
-                ZipWriter zw = new ZipWriter(new BufferedOutputStream(new FileOutputStream(tmp)));
+            try (ZipFile z = new ZipFile(patched);
+                 java.io.OutputStream os = new BufferedOutputStream(new FileOutputStream(tmp))) {
+                ZipWriter zw = new ZipWriter(os);
                 Enumeration<? extends ZipEntry> en = z.entries();
                 while (en.hasMoreElements()) {
                     ZipEntry e = en.nextElement();

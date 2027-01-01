@@ -1168,7 +1168,7 @@ public class SmaliActivity extends Activity {
         progress.setProgress(0);
         tvStatus.setText("Patching ...");
         AppLog.log(this, "smali patch " + name);
-        executor.execute(() -> {
+        bg(() -> {
             try {
                 ApkAnalyzerEngine.PatchResult r = ApkAnalyzerEngine.patchAndExport(this, currentFiles, report,
                         exportDir, status -> mainHandler.post(() -> tvStatus.setText(status)));
@@ -1218,6 +1218,14 @@ public class SmaliActivity extends Activity {
                 });
             }
         });
+    }
+
+    /** runs on the executor; ignored when the activity is already destroyed (shut down). */
+    private void bg(Runnable r) {
+        try {
+            executor.execute(r);
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+        }
     }
 
     @Override

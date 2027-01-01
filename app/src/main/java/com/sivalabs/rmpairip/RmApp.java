@@ -39,14 +39,6 @@ public class RmApp extends BoxApplication {
     }
 
     /**
-     * ABIs this device can run, in the order they must be tried:
-     *  x86_64 emulator -> x86_64, x86, arm64-v8a, armeabi-v7a (ARM through translation)
-     *  arm64 device    -> arm64-v8a, armeabi-v7a
-     *  arm32 device    -> armeabi-v7a only
-     * Build.SUPPORTED_ABIS already gives the device's own preference order; the fallbacks a
-     * 64-bit device / emulator can also run are appended.
-     */
-    /**
      * canonical ABI order (used whenever a list has to be sorted): x86_64, x86, arm64-v8a,
      * armeabi-v7a - emulator ABIs first, then 64-bit ARM, then 32-bit ARM.
      */
@@ -212,7 +204,7 @@ public class RmApp extends BoxApplication {
     private void scheduleDumpResave() {
         try {
             // a background looper: saveDumps writes the whole json (never on the UI thread)
-            android.os.HandlerThread ht = new android.os.HandlerThread("dump-resave");
+            final android.os.HandlerThread ht = new android.os.HandlerThread("dump-resave");
             ht.start();
             final android.os.Handler h = new android.os.Handler(ht.getLooper());
             final Runnable r = new Runnable() {
@@ -227,7 +219,11 @@ public class RmApp extends BoxApplication {
                         }
                     } catch (Throwable ignored) {
                     }
-                    if (++n < 18) h.postDelayed(this, 5000); // every 5 s for 90 s
+                    if (++n < 18) {
+                        h.postDelayed(this, 5000); // every 5 s for 90 s
+                    } else {
+                        ht.quitSafely(); // no thread leak after the last round
+                    }
                 }
             };
             h.postDelayed(r, 2000);

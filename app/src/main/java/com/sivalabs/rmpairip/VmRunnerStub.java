@@ -208,8 +208,9 @@ public final class VmRunnerStub {
             if (total == 0) return 0;
 
             File tmp = new File(apk.getParentFile(), apk.getName() + ".tmp");
-            try (ZipFile z = new ZipFile(apk)) {
-                ZipWriter zw = new ZipWriter(new BufferedOutputStream(new FileOutputStream(tmp)));
+            try (ZipFile z = new ZipFile(apk);
+                 java.io.OutputStream os = new BufferedOutputStream(new FileOutputStream(tmp))) {
+                ZipWriter zw = new ZipWriter(os);
                 Enumeration<? extends ZipEntry> en = z.entries();
                 while (en.hasMoreElements()) {
                     ZipEntry e = en.nextElement();
@@ -217,7 +218,9 @@ public final class VmRunnerStub {
                     String n = e.getName();
                     byte[] data;
                     if (replaced.contains(n)) {
-                        data = readAll(new java.io.FileInputStream(new File(dir, "new_" + n)));
+                        try (InputStream in = new java.io.FileInputStream(new File(dir, "new_" + n))) {
+                            data = readAll(in);
+                        }
                     } else {
                         try (InputStream in = z.getInputStream(e)) {
                             data = readAll(in);

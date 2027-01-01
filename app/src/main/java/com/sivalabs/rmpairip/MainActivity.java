@@ -231,6 +231,7 @@ public class MainActivity extends Activity {
             if (installReceiver != null) unregisterReceiver(installReceiver);
         } catch (Throwable ignored) {
         }
+        if (resumeRunnable != null) mainHandler.removeCallbacks(resumeRunnable);
         executor.shutdownNow();
     }
 
@@ -253,6 +254,8 @@ public class MainActivity extends Activity {
 
     /** true while a PairIP dump is running - the loading screen must stay up until it ends. */
     private volatile boolean dumpBusy = false;
+    /** the delayed "resume the pending dump" runnable - removed again in onDestroy. */
+    private Runnable resumeRunnable;
 
     private void hideLoading() {
         if (dumpBusy) {
@@ -476,38 +479,6 @@ public class MainActivity extends Activity {
             while (in != null && (n = in.read(buf)) > 0) os.write(buf, 0, n);
         }
         return out;
-    }
-
-    private String resolvePackageName(File file) {
-        try {
-            PackageInfo pi = getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(), 0);
-            if (pi != null) return pi.packageName;
-        } catch (Throwable ignored) {
-        }
-        try (ZipFile zf = new ZipFile(file)) {
-            ZipEntry base = null, first = null;
-            Enumeration<? extends ZipEntry> en = zf.entries();
-            while (en.hasMoreElements()) {
-                ZipEntry e = en.nextElement();
-                String n = e.getName();
-                if (!n.endsWith(".apk")) continue;
-                if (n.equals("base.apk")) { base = e; break; }
-                if (first == null) first = e;
-            }
-            ZipEntry pick = base != null ? base : first;
-            if (pick == null) return null;
-            File tmp = new File(getCacheDir(), "picked_base.apk");
-            try (InputStream in = zf.getInputStream(pick);
-                 OutputStream os = new FileOutputStream(tmp)) {
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
-            }
-            PackageInfo pi = getPackageManager().getPackageArchiveInfo(tmp.getAbsolutePath(), 0);
-            return pi != null ? pi.packageName : null;
-        } catch (Throwable t) {
-            return null;
-        }
     }
 
     /**
@@ -749,171 +720,7 @@ public class MainActivity extends Activity {
     }
 
     /** Install the picked file into the BlackBox container and launch it -> dump hook writes pairip_dump.json. */
-    private void fileDump(final Uri uri, final String pkg) {
-        showLoading("Dumping " + (pkg != null ? pkg : "APK"), "Installing in container...");
-        bg(() -> {
-            try {
-                File cached = copyToCache(uri);
-                PackageInfo pi = null;
-                try {
-                    pi = getPackageManager().getPackageArchiveInfo(cached.getAbsolutePath(), 0);
-                } catch (Throwable ignored) {
-                }
-                File apkToInstall;
-                File bundleDir = null;
-                if (pi != null) {
-                    apkToInstall = cached;
-                } else {
-                    bundleDir = extractBundle(cached);
-                    if (bundleDir == null) {
-                        mainHandler.post(() -> {
-                            hideLoading();
-                            Toast.makeText(this, "Not an APK or .apks bundle", Toast.LENGTH_LONG).show();
-                        });
-                        return;
-                    }
-                    File base = new File(bundleDir, "base.apk");
-                    if (!base.exists()) {
-                        // never take a split (config.*) as the base apk
-                        base = null;
-                        File[] fs = bundleDir.listFiles();
-                        if (fs != null) {
-                            for (File f : fs) {
-                                if (f.isFile() && f.getName().endsWith(".apk")
-                                        && !f.getName().contains("config.")) { base = f; break; }
-                            }
-                            if (base == null) {
-                                for (File f : fs) {
-                                    if (f.isFile() && f.getName().startsWith("base")
-                                            && f.getName().endsWith(".apk")) { base = f; break; }
-                                }
-                            }
-                        }
-                    }
-                    apkToInstall = base;
-                }
-                if (apkToInstall == null) {
-                    mainHandler.post(() -> {
-                        hideLoading();
-                        Toast.makeText(this, "No APK found in file", Toast.LENGTH_LONG).show();
-                    });
-                    return;
-                }
-                InstallResult res = BlackBoxCore.get().installPackageAsUser(apkToInstall, 0);
-                boolean ok = res != null && res.success;
-                String p = (pkg != null && !pkg.isEmpty()) ? pkg : (res != null ? res.packageName : null);
-                if (ok && p != null) {
-                    mainHandler.post(() -> updateLoading(70, "Copying native libs..."));
-                    final String libInfo = bundleDir != null ? copySplitLibs(bundleDir, p) : "single apk";
-                    mainHandler.post(() -> Toast.makeText(this, "Libs: " + libInfo, Toast.LENGTH_LONG).show());
-                    mainHandler.post(() -> updateLoading(90, "Launching app in container..."));
-                    BlackBoxCore.get().stopPackage(p, 0);
-                    final String since = new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS",
-                            java.util.Locale.US).format(new java.util.Date());
-                    android.content.Intent li = null;
-                    try {
-                        li = BlackBoxCore.getBPackageManager().getLaunchIntentForPackage(p, 0);
-                    } catch (Throwable ignored) {
-                    }
-                    boolean launched = false;
-                    String how = "launchIntent=null";
-                    if (li != null) {
-                        try {
-                            BlackBoxCore.get().startActivity(li, 0);
-                            launched = true;
-                            how = "launchIntent=ok";
-                        } catch (Throwable t) {
-                            how = "startActivity error: " + t;
-                        }
-                    } else {
-                        // no launcher intent from the virtual package manager -> build one from the APK manifest
-                        try {
-                            PackageInfo api = getPackageManager().getPackageArchiveInfo(
-                                    apkToInstall.getAbsolutePath(), PackageManager.GET_ACTIVITIES);
-                            if (api != null && api.activities != null && api.activities.length > 0) {
-                                android.content.Intent i2 = new android.content.Intent(android.content.Intent.ACTION_MAIN);
-                                i2.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
-                                i2.setClassName(p, api.activities[0].name);
-                                BlackBoxCore.get().startActivity(i2, 0);
-                                launched = true;
-                                how = "fallback activity=" + api.activities[0].name;
-                            } else {
-                                how = "no activities in apk manifest";
-                            }
-                        } catch (Throwable t) {
-                            how = "fallback error: " + t;
-                        }
-                    }
-                    final boolean launchedF = launched;
-                    final String howF = how;
-                    final boolean inst = BlackBoxCore.get().isInstalled(p, 0);
-                    mainHandler.post(() -> {
-                        hideLoading();
-                        Toast.makeText(this, "Launched " + p + (launchedF ? "" : " (launch failed: " + howF + ")"),
-                                Toast.LENGTH_LONG).show();
-                    });
-
-                } else {
-                    mainHandler.post(() -> {
-                        hideLoading();
-                        Toast.makeText(this,
-                                "Install failed: " + (res != null ? res.msg : "unknown"), Toast.LENGTH_LONG).show();
-                    });
-                }
-            } catch (Throwable t) {
-                mainHandler.post(() -> {
-                    hideLoading();
-                    Toast.makeText(this, "Dump failed: " + t, Toast.LENGTH_LONG).show();
-                });
-            }
-        });
-    }
-
     /** Patch the picked file with its existing pairip_dump.json. */
-    private void filePatch(final Uri uri, final String pkg) {
-        if (pkg == null || pkg.isEmpty()) {
-            Toast.makeText(this, "Cannot read package name from file", Toast.LENGTH_LONG).show();
-            return;
-        }
-        final File dir = new File(DUMP_ROOT, pkg);
-        final File json = new File(dir, "pairip_dump.json");
-        if (!json.exists()) {
-            Toast.makeText(this, "No dump JSON for " + pkg + " - run Dump JSON first", Toast.LENGTH_LONG).show();
-            return;
-        }
-        if (!dir.exists()) dir.mkdirs();
-        final File out = new File(dir, pkg + "_patched.apk");
-        showLoading("Patching " + pkg, "Starting...");
-        bg(() -> {
-            try {
-                PairipPatcher.convertApksToApk(null, uri, out, json, this, new PairipPatcher.Callback() {
-                    @Override public void onProgress(int percent, String message) {
-                        mainHandler.post(() -> updateLoading(percent, message));
-                    }
-                    @Override public void onDone(File file) {
-                        mainHandler.post(() -> {
-                            hideLoading();
-                            Toast.makeText(MainActivity.this,
-                                    "Patched: " + file.getAbsolutePath(), Toast.LENGTH_LONG).show();
-                        });
-                    }
-                    @Override public void onError(Exception e) {
-                        mainHandler.post(() -> {
-                            hideLoading();
-                            Toast.makeText(MainActivity.this,
-                                    "Patch failed: " + e, Toast.LENGTH_LONG).show();
-                        });
-                    }
-                });
-            } catch (Throwable t) {
-                mainHandler.post(() -> {
-                    hideLoading();
-                    Toast.makeText(this, "Patch failed: " + t, Toast.LENGTH_LONG).show();
-                });
-            }
-        });
-    }
-
     private void requestAllFilesAccess() {
         try {
             android.content.SharedPreferences sp = getSharedPreferences("rmpairip_fix", MODE_PRIVATE);
@@ -963,15 +770,6 @@ public class MainActivity extends Activity {
                     + (ok ? "ready" : "FAILED (storage permission?)"));
         } catch (Throwable t) {
             log("sivalabs folder failed: " + t);
-        }
-    }
-
-    private boolean isInstalled(String pkg) {
-        try {
-            getPackageManager().getApplicationInfo(pkg, 0);
-            return true;
-        } catch (Exception e) {
-            return false;
         }
     }
 
@@ -1094,14 +892,6 @@ public class MainActivity extends Activity {
             }
         }
         return best;
-    }
-
-    private File findDumpDir(String pkg) {
-        for (File root : new File[]{DUMP_ROOT, LEGACY_ROOT}) {
-            File dir = new File(root, pkg);
-            if (new File(dir, "pairip_dump.json").exists()) return dir;
-        }
-        return null;
     }
 
     private void launchVirtual(AppRow row) {
@@ -1331,10 +1121,12 @@ public class MainActivity extends Activity {
                     } catch (Throwable ignored) {
                     }
                     clearCacheDirs();
-                    final int n = countFiles(root, true) + countFiles(mt2) + countFiles(legacy);
+                    final int n = countFiles(root, true) + countFiles(mt2, false) + countFiles(legacy, false);
                     log("fresh install: old files = " + n + " (sivalabs, MT2/dictionary, Pairip)");
                     if (n == 0) return;
-                    mainHandler.post(() -> new android.app.AlertDialog.Builder(this)
+                    mainHandler.post(() -> {
+                      if (isFinishing() || isDestroyed()) return;
+                      new android.app.AlertDialog.Builder(this)
                             .setTitle("Old data found")
                             .setMessage(root.getAbsolutePath() + "\n\n" + n + " old file(s) from a"
                                     + " previous install (dumps + patched APKs, also"
@@ -1353,7 +1145,8 @@ public class MainActivity extends Activity {
                                 });
                             }))
                             .setNegativeButton("Keep", null)
-                            .show());
+                            .show();
+                    });
                 } catch (Throwable ignored) {
                 }
             });
@@ -1370,10 +1163,6 @@ public class MainActivity extends Activity {
         }
     }
 
-
-    private static int countFiles(File f) {
-        return countFiles(f, false);
-    }
 
     /** @param skipOwnLog ignore rmpairip.log (the app writes it itself, it is not old data). */
     private static int countFiles(File f, boolean skipOwnLog) {
@@ -1398,7 +1187,7 @@ public class MainActivity extends Activity {
                 sp.edit().remove("pkg").putInt("tries", 0).apply();
                 return;
             }
-            mainHandler.postDelayed(() -> {
+            resumeRunnable = () -> {
                 dumpBusy = true;
                 showLoading("Dumping", "Resuming after restart...");
                 bg(() -> {
@@ -1414,6 +1203,7 @@ public class MainActivity extends Activity {
                         getSharedPreferences(RESUME_PREFS, MODE_PRIVATE).edit()
                                 .remove("pkg").putInt("tries", 0).apply();
                         mainHandler.post(() -> {
+                            dumpBusy = false;
                             hideLoading();
                             Toast.makeText(this, "Dump ready · entries " + entries,
                                     Toast.LENGTH_LONG).show();
@@ -1422,7 +1212,8 @@ public class MainActivity extends Activity {
                     }
                     autoDumpQueue(pkg, true);
                 });
-            }, 1500);
+            };
+            mainHandler.postDelayed(resumeRunnable, 1500);
         } catch (Throwable ignored) {
         }
     }
@@ -1459,6 +1250,12 @@ public class MainActivity extends Activity {
         if (!RmApp.containerLibPresent(this)) {
             log("auto dump skipped: no libPairipDumper.so for ABI " + RmApp.appAbi(this));
             getSharedPreferences(RESUME_PREFS, MODE_PRIVATE).edit().remove("pkg").apply();
+            dumpBusy = false;
+            mainHandler.post(() -> {
+                hideLoading();
+                Toast.makeText(this, "No PairIP dump hook for this ABI (" + RmApp.appAbi(this)
+                        + ") - use Dump lib inject", Toast.LENGTH_LONG).show();
+            });
             return;
         }
         // a user-started dump resets the restart counter; a resume must NOT reset it, or the
@@ -1480,7 +1277,13 @@ public class MainActivity extends Activity {
         for (int round = 1; round <= rounds; round++) {
             try {
                 Thread.sleep(15000);
-            } catch (InterruptedException ignored) {
+            } catch (InterruptedException ie) {
+                // the activity was recreated (theme toggle / rotation): the executor is shut
+                // down - leave the resume marker for the new activity and stop quietly
+                Thread.currentThread().interrupt();
+                dumpBusy = false;
+                log("auto dump interrupted (activity recreated) - resume marker kept");
+                return;
             }
             // stop the container process first so the dumper flushes pairip_dump.json
             try {
@@ -1508,6 +1311,11 @@ public class MainActivity extends Activity {
             }
         }
         final int total = dumpEntries(pkg);
+        if (isFinishing() || isDestroyed()) {
+            dumpBusy = false;
+            log("auto dump finished: activity destroyed - resume marker kept");
+            return;
+        }
         getSharedPreferences(RESUME_PREFS, MODE_PRIVATE).edit().remove("pkg").apply();
         log("auto dump finished: entries=" + total);
         final boolean rooted = RootCheck.isRootedBlocking();
@@ -1782,8 +1590,11 @@ public class MainActivity extends Activity {
         bg(() -> {
             try {
                 InstallResult r = BlackBoxCore.get().installPackageAsUser(row.packageName, 0);
+                final boolean ok = r != null && r.success;
+                final String msg = r != null ? r.msg : "unknown error";
                 mainHandler.post(() -> {
-                    Toast.makeText(this, r.success ? "Installed " + row.appName : "Install failed: " + r.msg, Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, ok ? "Installed " + row.appName : "Install failed: " + msg,
+                            Toast.LENGTH_LONG).show();
                     loadPairipApps();
                 });
             } catch (Throwable t) {

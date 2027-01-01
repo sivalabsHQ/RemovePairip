@@ -1305,8 +1305,12 @@ public class MainActivity extends Activity {
                                 deleteTree(legacy);
                                 ensureDumpRoot(); // the log folder must exist again
                                 log("fresh install cleanup: deleted sivalabs, MT2/dictionary, Pairip");
-                                mainHandler.post(() -> Toast.makeText(this,
-                                        "Old files cleaned", Toast.LENGTH_SHORT).show());
+                                mainHandler.post(() -> {
+                                    Toast.makeText(this, "Old files cleaned", Toast.LENGTH_SHORT).show();
+                                    // the list still shows the rows built from the deleted folders -
+                                    // refresh it now (no need to close and reopen the app)
+                                    loadPairipApps();
+                                });
                             }))
                             .setNegativeButton("Keep", null)
                             .show());

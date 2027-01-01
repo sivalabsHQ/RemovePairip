@@ -165,7 +165,13 @@ public final class LicenseCheckStub {
                 for (ClassDef cd : dex.getClasses()) {
                     Map<String, Method> repl = new HashMap<>();
                     for (Method m : cd.getMethods()) {
-                        if (hit(m)) {
+                        // the classic PairIP SignatureCheck variant:
+                        // Lcom/pairip/SignatureCheck;->verifyIntegrity(Landroid/content/Context;)V
+                        boolean sigCheck = "verifyIntegrity".equals(m.getName())
+                                && "V".equals(m.getReturnType())
+                                && (cd.getType().startsWith("Lcom/pairip/")
+                                    || cd.getType().contains("SignatureCheck"));
+                        if (hit(m) || sigCheck) {
                             repl.put(m.getName() + "|" + m.getParameterTypes(), stubVoid(m));
                             total++;
                             changed = true;

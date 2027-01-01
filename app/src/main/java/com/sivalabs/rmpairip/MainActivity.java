@@ -1458,6 +1458,10 @@ public class MainActivity extends Activity {
         }
         final int rounds = 5;
         int last = -1;
+        // keep the full-screen loading screen up for the whole dump (the activity may have been
+        // recreated by a container crash, which hides it)
+        mainHandler.post(() -> showLoading("Dumping " + pkg,
+                "Waiting for the PairIP VM · round 1/" + rounds));
         for (int round = 1; round <= rounds; round++) {
             try {
                 Thread.sleep(15000);
@@ -1476,9 +1480,9 @@ public class MainActivity extends Activity {
             log("auto dump round " + round + "/" + rounds + ": entries=" + entries);
             final int r = round, e = entries;
             mainHandler.post(() -> {
-                updateLoading(40 + r * 10, "Round " + r + "/" + rounds + " · entries " + e);
-                Toast.makeText(this, "Auto dump " + r + "/" + rounds + " · entries " + e,
-                        Toast.LENGTH_SHORT).show();
+                String msg = "Round " + r + "/" + rounds + " · entries " + e;
+                showLoading("Dumping " + pkg, msg);
+                updateLoading(40 + r * 10, msg);
             });
             if (entries > last) last = entries;
             else if (round >= 2) break; // no growth -> the app dies at the same point

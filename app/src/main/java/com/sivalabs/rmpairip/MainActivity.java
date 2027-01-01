@@ -1098,6 +1098,32 @@ public class MainActivity extends Activity {
     private void launchVirtual(AppRow row) {
         log("launchVirtual " + row.packageName);
         final String pkg = row.packageName;
+        if (!row.installed) {
+            // dump-only row: the app is not on the phone at all
+            log("launchVirtual: " + pkg + " is not installed on the phone");
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("App not installed")
+                    .setMessage(row.appName + "\n\nThis app is not installed on the phone"
+                            + " (only its dump folder exists). Install it first (Pick File),"
+                            + " then press Install on the row.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
+        if (!row.vInstalled) {
+            // the app must be installed into the container before it can be launched
+            log("launchVirtual: " + pkg + " is not installed in the container - Install first");
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Install first")
+                    .setMessage(row.appName + "\n\nPress the Install button on this row first -"
+                            + " the app has to be installed into the container before it can be"
+                            + " launched for the dump.\n\n(The Install button = install this app"
+                            + " into the container.)")
+                    .setPositiveButton("Install now", (d, w) -> installVirtual(row))
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
         if (!RmApp.containerLibPresent(this)) {
             startDumpLibFlow(row);
             return;
@@ -1113,7 +1139,8 @@ public class MainActivity extends Activity {
                 if (!ok) {
                     mainHandler.post(() -> {
                         hideLoading();
-                        Toast.makeText(this, "Launch failed: " + pkg, Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, "Launch failed: " + pkg
+                                + " - the container could not start the app (see Log)", Toast.LENGTH_LONG).show();
                     });
                     return;
                 }
@@ -1778,9 +1805,13 @@ public class MainActivity extends Activity {
             vh.tvAppName.setText(row.appName);
             boolean rootNeeded = getSharedPreferences("rootneed", MODE_PRIVATE)
                     .getBoolean(row.packageName, false);
+            // the container needs the app installed first - say so on the row
+            String installHint = (row.installed && !row.vInstalled) ? " · install first" : "";
             vh.tvPackageName.setText(row.kind == 2
-                    ? row.packageName + "\nPairIP VM" + (rootNeeded ? " · root phone needed" : "")
-                    : row.kind == 1 ? row.packageName + "\nLicenseCheck only" : row.packageName);
+                    ? row.packageName + "\nPairIP VM" + installHint
+                        + (rootNeeded ? " · root phone needed" : "")
+                    : row.kind == 1 ? row.packageName + "\nLicenseCheck only" + installHint
+                    : row.packageName + installHint);
             vh.imgAppIcon.setImageDrawable(row.icon); // null clears a recycled row's icon
 
             if (!row.installed) {

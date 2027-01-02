@@ -23,7 +23,7 @@ mkdir build\gen build\classes build\dex build\lib\lib
 
 echo [1/7] resources
 "%BT%\aapt2.exe" compile --dir app\src\main\res -o build\compiled.zip || exit /b 1
-"%BT%\aapt2.exe" link -o build\base.apk -I "%AJ%" --manifest app\src\main\AndroidManifest.xml build\compiled.zip -A app\src\main\assets --java build\gen --min-sdk-26 --version-code 1 --version-name 1.0 --min-sdk-version 26 --target-sdk-version 34 || exit /b 1
+"%BT%\aapt2.exe" link -o build\base.apk -I "%AJ%" --manifest app\src\main\AndroidManifest.xml build\compiled.zip -A app\src\main\assets --java build\gen --min-sdk-version 26 --target-sdk-version 34 --version-code 1 --version-name 1.0 || exit /b 1
 
 echo [2/7] javac
 dir /s /b app\src\main\java\*.java > build\sources.txt

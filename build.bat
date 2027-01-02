@@ -34,7 +34,9 @@ javac -encoding UTF-8 -source 17 -target 17 -classpath "%AJ%;%EDITOR%;%APKSIG%;b
 
 echo [3/7] d8
 jar cf build\classes.jar -C build\classes .
-java -Xmx1g -cp "%BT%\lib\d8.jar" com.android.tools.r8.D8 --lib "%AJ%" --min-api 24 --output build\dex build\classes.jar "%APKSIG%" || exit /b 1
+set "R8JAR=%BT%\lib\d8.jar"
+if exist tools\r8-8.2.33.jar set "R8JAR=tools\r8-8.2.33.jar"
+java -Xmx1g -cp "%R8JAR%" com.android.tools.r8.D8 --lib "%AJ%" --min-api 24 --output build\dex build\classes.jar "%APKSIG%" || exit /b 1
 
 echo [4/7] dex packs
 copy /y app\libs\dex\classes*.dex build\dex\ >nul

@@ -36,7 +36,9 @@ javac -encoding UTF-8 -source 17 -target 17 -classpath "$AJ:$EDITOR:$APKSIG:buil
 
 echo "[3/7] d8 (our classes + the apksig classes)"
 jar cf build/classes.jar -C build/classes .
-java -Xmx1g -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --lib "$AJ" --min-api 24 \
+R8JAR="$BT/lib/d8.jar"
+[ -f tools/r8-8.2.33.jar ] && R8JAR="tools/r8-8.2.33.jar"
+java -Xmx1g -cp "$R8JAR" com.android.tools.r8.D8 --lib "$AJ" --min-api 24 \
     --output build/dex build/classes.jar "$APKSIG"
 
 echo "[4/7] dex packs"

@@ -688,8 +688,11 @@ public class MainActivity extends Activity {
                                 "Writing " + done + "/" + apks.size() + " APKs..."));
                     }
                     Intent resultIntent = new Intent(ACTION_INSTALL_RESULT).setPackage(getPackageName());
-                    android.app.PendingIntent pending = android.app.PendingIntent.getBroadcast(this, id, resultIntent,
-                            android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_MUTABLE);
+                    int piFlags = android.app.PendingIntent.FLAG_UPDATE_CURRENT;
+                    if (android.os.Build.VERSION.SDK_INT >= 31) {
+                        piFlags |= android.app.PendingIntent.FLAG_MUTABLE;
+                    }
+                    android.app.PendingIntent pending = android.app.PendingIntent.getBroadcast(this, id, resultIntent, piFlags);
                     session.commit(pending.getIntentSender());
                 } catch (Throwable t) {
                     // never leave the session open (it holds a full copy of the APKs)
@@ -958,7 +961,7 @@ public class MainActivity extends Activity {
                             jd.getParentFile().mkdirs();
                             StringBuilder sb = new StringBuilder();
                             for (String n : jn) sb.append(n).append('\n');
-                            java.nio.file.Files.write(jd.toPath(), sb.toString().getBytes("UTF-8"));
+                            ApkFiles.writeAllBytes(jd, sb.toString().getBytes("UTF-8"));
                             log("cached " + jn.size() + " junk class names for " + pkg);
                         }
                     } catch (Throwable t) {
@@ -1223,7 +1226,7 @@ public class MainActivity extends Activity {
         try {
             File f = dumpJsonFile(pkg);
             if (f == null || !f.exists()) return 0;
-            String s = new String(java.nio.file.Files.readAllBytes(f.toPath()),
+            String s = new String(ApkFiles.readAllBytes(f),
                     java.nio.charset.StandardCharsets.UTF_8);
             int c = 0, i = 0;
             while ((i = s.indexOf("\"type\"", i)) >= 0) {

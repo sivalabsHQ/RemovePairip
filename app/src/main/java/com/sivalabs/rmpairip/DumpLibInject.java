@@ -78,8 +78,12 @@ public final class DumpLibInject {
      * @return null when the method has no local register (cannot inject safely).
      */
     private static ImmutableMethodImplementation withLoadLibrary(Method m, MethodImplementation impl) {
+        // the runtime dexlib2 (classes3.dex) only has the (String,String,Iterable,String) ctor -
+        // the List overload of the compile-time dexlib2 does not exist there (NoSuchMethodError)
+        Iterable<? extends CharSequence> loadParams =
+                Collections.singletonList("Ljava/lang/String;");
         ImmutableMethodReference sysLoad = new ImmutableMethodReference("Ljava/lang/System;",
-                "loadLibrary", Collections.singletonList("Ljava/lang/String;"), "V");
+                "loadLibrary", loadParams, "V");
         ImmutableStringReference name = new ImmutableStringReference(LIB_NAME);
         List<Instruction> insns = new ArrayList<>();
         if (impl == null) return null; // abstract / native - nothing to inject into
@@ -194,10 +198,12 @@ public final class DumpLibInject {
             regs += ("J".equals(d) || "D".equals(d)) ? 2 : 1;
         }
         if ((m.getAccessFlags() & 0x0008) == 0) regs++; // this
+        // List<Instruction> (not List<ImmutableInstruction>) -> the (int, Iterable, List, Iterable)
+        // ctor, which is the one the runtime dexlib2 has
+        List<Instruction> insns = new ArrayList<>();
+        insns.add(new ImmutableInstruction10x(Opcode.RETURN_VOID));
         ImmutableMethodImplementation impl = new ImmutableMethodImplementation(
-                Math.max(regs, 1),
-                Collections.singletonList(new ImmutableInstruction10x(Opcode.RETURN_VOID)),
-                null, null);
+                Math.max(regs, 1), insns, null, null);
         return new ImmutableMethod(m.getDefiningClass(), m.getName(), m.getParameters(),
                 m.getReturnType(), m.getAccessFlags(), m.getAnnotations(),
                 m.getHiddenApiRestrictions(), impl);

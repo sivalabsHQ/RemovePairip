@@ -23,16 +23,18 @@ mkdir build\gen build\classes build\dex build\lib\lib
 
 echo [1/7] resources
 "%BT%\aapt2.exe" compile --dir app\src\main\res -o build\compiled.zip || exit /b 1
-"%BT%\aapt2.exe" link -o build\base.apk -I "%AJ%" --manifest app\src\main\AndroidManifest.xml build\compiled.zip -A app\src\main\assets --java build\gen --min-sdk-version 26 --target-sdk-version 34 --version-code 1 --version-name 1.0 || exit /b 1
+"%BT%\aapt2.exe" link -o build\base.apk -I "%AJ%" --manifest app\src\main\AndroidManifest.xml build\compiled.zip -A app\src\main\assets --stable-ids stable-ids.txt --java build\gen --min-sdk-version 24 --target-sdk-version 34 --version-code 1 --version-name 1.0 || exit /b 1
 
 echo [2/7] javac
+mkdir build\stubs
+dir /s /b stubs\*.java > build\stub_sources.txt
+javac -encoding UTF-8 -source 17 -target 17 -classpath "%AJ%;%EDITOR%;%APKSIG%" -d build\stubs @build\stub_sources.txt || exit /b 1
 dir /s /b app\src\main\java\*.java > build\sources.txt
-dir /s /b stubs\*.java >> build\sources.txt
-javac -source 17 -target 17 -classpath "%AJ%;%EDITOR%;%APKSIG%" -d build\classes @build\sources.txt build\gen\com\sivalabs\rmpairip\R.java || exit /b 1
+javac -encoding UTF-8 -source 17 -target 17 -classpath "%AJ%;%EDITOR%;%APKSIG%;build\stubs" -d build\classes @build\sources.txt build\gen\com\sivalabs\rmpairip\R.java || exit /b 1
 
 echo [3/7] d8
 jar cf build\classes.jar -C build\classes .
-java -Xmx1g -cp "%BT%\lib\d8.jar" com.android.tools.r8.D8 --lib "%AJ%" --min-api 26 --output build\dex build\classes.jar "%APKSIG%" || exit /b 1
+java -Xmx1g -cp "%BT%\lib\d8.jar" com.android.tools.r8.D8 --lib "%AJ%" --min-api 24 --output build\dex build\classes.jar "%APKSIG%" || exit /b 1
 
 echo [4/7] dex packs
 copy /y app\libs\dex\classes*.dex build\dex\ >nul

@@ -24,8 +24,15 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    sourceSets {
+        getByName("main") {
+            java.srcDir("../stubs")
+        }
+    }
 }
 
 dependencies {
-    // Skeleton only - no third-party dependencies yet.
+    implementation("com.android.tools.build:apksig:8.7.3")
+    compileOnly(files("../tools/APKEditor-1.4.9.jar"))
 }

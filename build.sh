@@ -20,21 +20,23 @@ if [ ! -f "$KS" ]; then
       -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 fi
 
-rm -rf build && mkdir -p build/gen build/classes build/dex build/lib/lib
+rm -rf build && mkdir -p build/gen build/stubs build/classes build/dex build/lib/lib
 
 echo "[1/7] resources"
 "$BT/aapt2" compile --dir app/src/main/res -o build/compiled.zip
 "$BT/aapt2" link -o build/base.apk -I "$AJ" --manifest app/src/main/AndroidManifest.xml \
-    build/compiled.zip -A app/src/main/assets --java build/gen \
-    --min-sdk-version 26 --target-sdk-version 34 --version-code 1 --version-name 1.0
+    build/compiled.zip -A app/src/main/assets --stable-ids stable-ids.txt --java build/gen \
+    --min-sdk-version 24 --target-sdk-version 34 --version-code 1 --version-name 1.0
 
 echo "[2/7] javac"
-javac -source 17 -target 17 -classpath "$AJ:$EDITOR:$APKSIG" -d build/classes \
-    $(find app/src/main/java stubs -name '*.java') build/gen/com/sivalabs/rmpairip/R.java
+javac -encoding UTF-8 -source 17 -target 17 -classpath "$AJ:$EDITOR:$APKSIG" -d build/stubs \
+    $(find stubs -name '*.java')
+javac -encoding UTF-8 -source 17 -target 17 -classpath "$AJ:$EDITOR:$APKSIG:build/stubs" -d build/classes \
+    $(find app/src/main/java -name '*.java') build/gen/com/sivalabs/rmpairip/R.java
 
 echo "[3/7] d8 (our classes + the apksig classes)"
 jar cf build/classes.jar -C build/classes .
-java -Xmx1g -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --lib "$AJ" --min-api 26 \
+java -Xmx1g -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --lib "$AJ" --min-api 24 \
     --output build/dex build/classes.jar "$APKSIG"
 
 echo "[4/7] dex packs"

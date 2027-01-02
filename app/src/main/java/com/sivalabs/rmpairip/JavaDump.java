@@ -50,7 +50,7 @@ public final class JavaDump {
     private static int countEntries(File f) {
         try {
             if (!f.exists()) return 0;
-            String s = new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8");
+            String s = new String(ApkFiles.readAllBytes(f), "UTF-8");
             int c = 0, i = 0;
             while ((i = s.indexOf("\"type\"", i)) >= 0) {
                 c++;
@@ -70,7 +70,7 @@ public final class JavaDump {
             File f = new File(new File(Environment.getExternalStorageDirectory(),
                     "sivalabs/pairip/" + pkg), "junk_classes.txt");
             if (!f.exists()) return out;
-            for (String line : new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8")
+            for (String line : new String(ApkFiles.readAllBytes(f), "UTF-8")
                     .split("\n")) {
                 line = line.trim();
                 if (!line.isEmpty()) out.add(line);

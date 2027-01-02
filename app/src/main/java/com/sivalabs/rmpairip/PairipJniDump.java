@@ -47,7 +47,7 @@ public final class PairipJniDump {
 
     private static int countEntries(File f) {
         try {
-            String s = new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8");
+            String s = new String(ApkFiles.readAllBytes(f), "UTF-8");
             int c = 0, i = 0;
             while ((i = s.indexOf("\"type\"", i)) >= 0) {
                 c++;

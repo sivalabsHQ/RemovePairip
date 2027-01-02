@@ -1,0 +1,8 @@
+com.sivalabs.rmpairip:drawable/ic_launcher = 0x7f070091
+com.sivalabs.rmpairip:id/iv_icon = 0x7f0800d3
+com.sivalabs.rmpairip:layout/activity_launcher = 0x7f0b001d
+com.sivalabs.rmpairip:raw/temp = 0x7f0f0000
+com.sivalabs.rmpairip:string/black_box_service_name = 0x7f10001f
+com.sivalabs.rmpairip:style/BTheme = 0x7f11000a
+com.sivalabs.rmpairip:style/LauncherTheme = 0x7f11011f
+com.sivalabs.rmpairip:xml/filepath = 0x7f130000

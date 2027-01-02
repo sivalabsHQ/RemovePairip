@@ -626,7 +626,7 @@ public class ReportsActivity extends Activity {
     /** Number of PairIP VM entries in a dump JSON (a small dump = incomplete patch). */
     private int countDumpEntries(String path) {
         try {
-            byte[] b = java.nio.file.Files.readAllBytes(new File(path).toPath());
+            byte[] b = ApkFiles.readAllBytes(new File(path));
             String s = new String(b, java.nio.charset.StandardCharsets.UTF_8);
             int c = 0, i = 0;
             while ((i = s.indexOf("\"type\"", i)) >= 0) {

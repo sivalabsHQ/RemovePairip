@@ -84,10 +84,12 @@ public final class LicenseCheckStub {
             regs += ("J".equals(d) || "D".equals(d)) ? 2 : 1;
         }
         if ((m.getAccessFlags() & 0x0008) == 0) regs++;
+        // List<Instruction> (not List<ImmutableInstruction>) -> the (int, Iterable, List, Iterable)
+        // ctor, which is the one the runtime dexlib2 has
+        List<Instruction> insns = new ArrayList<>();
+        insns.add(new ImmutableInstruction10x(Opcode.RETURN_VOID));
         ImmutableMethodImplementation impl = new ImmutableMethodImplementation(
-                Math.max(regs, 1),
-                Collections.singletonList(new ImmutableInstruction10x(Opcode.RETURN_VOID)),
-                null, null);
+                Math.max(regs, 1), insns, null, null);
         return new ImmutableMethod(m.getDefiningClass(), m.getName(), m.getParameters(),
                 m.getReturnType(), m.getAccessFlags(), m.getAnnotations(),
                 m.getHiddenApiRestrictions(), impl);

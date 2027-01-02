@@ -187,6 +187,7 @@
 
     <application
         android:allowBackup="false"
+        android:extractNativeLibs="true"
         android:largeHeap="true"
         android:requestLegacyExternalStorage="true"
         android:icon="@mipmap/ic_launcher"

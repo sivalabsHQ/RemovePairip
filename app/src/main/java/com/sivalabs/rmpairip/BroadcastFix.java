@@ -27,11 +27,11 @@ public final class BroadcastFix {
         try {
             HookManager hm = HookManager.get();
             if (hm == null) return;
+            //noinspection JavaReflectionMemberAccess -- mInjectors exists in the prebuilt HookManager dex
             Field f = HookManager.class.getDeclaredField("mInjectors");
             f.setAccessible(true);
             Object mapObj = f.get(hm);
-            if (!(mapObj instanceof Map)) return;
-            Map<?, ?> injectors = (Map<?, ?>) mapObj;
+            if (!(mapObj instanceof Map<?, ?> injectors)) return;
             for (Object v : injectors.values()) {
                 if (v == null) continue;
                 if (!v.getClass().getName().endsWith("IActivityManagerProxy")) continue;
@@ -52,11 +52,12 @@ public final class BroadcastFix {
     }
 
     private static Method findAddMethodHook(Class<?> c) {
-        while (c != null) {
+        Class<?> current = c;
+        while (current != null) {
             try {
-                return c.getDeclaredMethod("addMethodHook", String.class, MethodHook.class);
+                return current.getDeclaredMethod("addMethodHook", String.class, MethodHook.class);
             } catch (NoSuchMethodException e) {
-                c = c.getSuperclass();
+                current = current.getSuperclass();
             }
         }
         return null;
@@ -83,7 +84,7 @@ public final class BroadcastFix {
                 try {
                     if (args != null && args.length > 0 && args[args.length - 1] instanceof Integer) {
                         Object[] copy = args.clone();
-                        copy[copy.length - 1] = Integer.valueOf(0);
+                        copy[copy.length - 1] = 0;
                         return method.invoke(base, copy);
                     }
                 } catch (Throwable ignored) {
